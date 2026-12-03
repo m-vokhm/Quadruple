@@ -81,6 +81,8 @@ The last column shows how many times the instance methods are faster than `BigDe
 | Division       |                98.3 |               100 |        444 |   4.5 |
 | Square root    |                 510 |               512 |       3941 |   7.7 |
 
+![Time per operation, ns: Quadruple versus BigDecimal](images/Arithmetic_time.svg)
+
 Conversions from and to strings are currently slower than those of `BigDecimal`:
 `toString()` takes 788 ns versus 445 ns, and parsing a string with a 40-digit mantissa takes 2554 ns versus 263 ns.
 Speeding up the parsing is planned for one of the next releases.
@@ -107,6 +109,8 @@ to the instance methods.
 | Subtraction    | 18.7 / 18.7 | 22.3 / 27.8 | 469 / 1037 |  25 / 55 |
 | Multiplication | 67.6 / 67.7 | 77.1 / 81.1 | 562 / 1170 | 8.3 / 17 |
 | Division       |   107 / 107 |   119 / 129 |  500 / 999 | 4.7 / 9.3 |
+
+![Total CPU time per operation on arrays of 4M elements, ns: Quadruple versus BigDecimal](images/Large_arrays_CPU_time.svg)
 
 Here `BigDecimal` keeps from 2 to 2.4 processor cores busy on average because of the garbage collection,
 while the instance methods of `Quadruple` use only one.

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 478" width="860" height="478" role="img">
+<title>Total CPU time per operation, ns</title><style>
+  svg { --bg:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e6e6e6; --s0:#257de0; --s1:#f47230; --s2:#00b894 }
+  @media (prefers-color-scheme: dark) {
+    svg { --bg:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#333333; --s0:#338ced; --s1:#e76624; --s2:#00a888 }
+  }
+  text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: var(--ink) }
+  .t { font-size: 18px; font-weight: 600 } .m { fill: var(--ink2) } .g { stroke: var(--grid); stroke-width: 1 }
+  .s0 { fill: var(--s0) } .s1 { fill: var(--s1) } .s2 { fill: var(--s2) }
+</style>
+<rect width="860" height="478" rx="6" style="fill:var(--bg)"/>
+<text class="t" x="20" y="32">Total CPU time per operation, ns</text><text class="m" x="20" y="54">Less is better. All the threads, including GC; arrays of 4,194,304 elements, heap 4 GB, Quadruple 1.2.1</text>
+<rect class="s0" x="20" y="75" width="12" height="12" rx="2"/><text x="38" y="86">Quadruple, instance methods</text>
+<rect class="s1" x="250" y="75" width="12" height="12" rx="2"/><text x="268" y="86">Quadruple, static methods</text>
+<rect class="s2" x="465" y="75" width="12" height="12" rx="2"/><text x="483" y="86">BigDecimal (38 digits)</text>
+<line class="g" x1="130.0" x2="130.0" y1="112" y2="440"/><text class="m" x="130.0" y="460" text-anchor="middle">0</text>
+<line class="g" x1="240.0" x2="240.0" y1="112" y2="440"/><text class="m" x="240.0" y="460" text-anchor="middle">200</text>
+<line class="g" x1="350.0" x2="350.0" y1="112" y2="440"/><text class="m" x="350.0" y="460" text-anchor="middle">400</text>
+<line class="g" x1="460.0" x2="460.0" y1="112" y2="440"/><text class="m" x="460.0" y="460" text-anchor="middle">600</text>
+<line class="g" x1="570.0" x2="570.0" y1="112" y2="440"/><text class="m" x="570.0" y="460" text-anchor="middle">800</text>
+<line class="g" x1="680.0" x2="680.0" y1="112" y2="440"/><text class="m" x="680.0" y="460" text-anchor="middle">1,000</text>
+<line class="g" x1="790.0" x2="790.0" y1="112" y2="440"/><text class="m" x="790.0" y="460" text-anchor="middle">1,200</text>
+<text x="118" y="158.0" text-anchor="end">Addition</text>
+<path class="s0" d="M130 124.0h6.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-6.4z"/><text x="146.4" y="138.0">18.9</text>
+<path class="s1" d="M130 144.0h11.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-11.2z"/><text x="151.2" y="158.0">27.7</text>
+<path class="s2" d="M130 164.0h579.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-579.5z"/><text x="719.5" y="178.0">1,061</text>
+<text x="118" y="240.0" text-anchor="end">Subtraction</text>
+<path class="s0" d="M130 206.0h6.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-6.3z"/><text x="146.3" y="220.0">18.7</text>
+<path class="s1" d="M130 226.0h11.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-11.3z"/><text x="151.3" y="240.0">27.8</text>
+<path class="s2" d="M130 246.0h566.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-566.4z"/><text x="706.4" y="260.0">1,037</text>
+<text x="118" y="322.0" text-anchor="end">Multiplication</text>
+<path class="s0" d="M130 288.0h33.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-33.2z"/><text x="173.2" y="302.0">67.7</text>
+<path class="s1" d="M130 308.0h40.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-40.6z"/><text x="180.6" y="322.0">81.1</text>
+<path class="s2" d="M130 328.0h639.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-639.5z"/><text x="779.5" y="342.0">1,170</text>
+<text x="118" y="404.0" text-anchor="end">Division</text>
+<path class="s0" d="M130 370.0h54.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-54.8z"/><text x="194.8" y="384.0">107</text>
+<path class="s1" d="M130 390.0h66.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-66.9z"/><text x="206.9" y="404.0">129</text>
+<path class="s2" d="M130 410.0h545.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-545.5z"/><text x="685.5" y="424.0">999</text>
+</svg>
