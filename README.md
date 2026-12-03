@@ -63,75 +63,56 @@ more accurately than the standard `double` allows, and at the same time
 to do them faster than the standard `BigDecimal` can do. This ability may be important
 for some resource-intensive scientific computing and simulations.
 
-The results below were obtained with version 1.2.0 on a mid-performance machine with `OpenJDK 21.0.3`
-when calculating over arrays of random numbers with a size of 65,536 elements.
-For measurements, the `SimpleJmhBench.java` utility from the
-[benchmarks project](https://github.com/m-vokhm/Quadruple_benchmarks) was used.
-These numbers are not very useful on their own, but give an idea of the performance
-of `Quadruple` versus `BigDecimal`, whose accuracy is limited to 38 decimal digits,
-to make their precision comparable.
+The results below were obtained with version 1.2.1 on an AMD Ryzen 7 170 with OpenJDK 21.0.13,
+using the [benchmarks project](https://github.com/m-vokhm/Quadruple_benchmarks), which describes
+the benchmarks and the data in detail. `BigDecimal` is limited to 38 decimal digits
+(`MathContext(38, HALF_EVEN)`) to make the precision comparable. The operands are random values
+with full 128-bit mantissas and close exponents.
 
-    Benchmark                    Mode  Cnt    Score     Error  Units  Q/BD ratio
-    ----------------------------------------------------------------------------
-    BigDecimal___Addition        avgt   10  300.121  ±  2.243  ns/op
-    QuadStatic___Addition        avgt   10   48.097  ±  0.209  ns/op  6.2
-    QuadInstance_Addition        avgt   10   32.364  ±  0.635  ns/op  9.3
-    BigDecimal___Subtraction     avgt   10  308.684  ±  1.420  ns/op
-    QuadStatic___Subtraction     avgt   10   52.477  ±  0.559  ns/op  5.9
-    QuadInstance_Subtraction     avgt   10   38.364  ±  0.314  ns/op  8.0
-    BigDecimal___Multiplication  avgt   10  562.883  ±  5.548  ns/op
-    QuadStatic___Multiplication  avgt   10   95.521  ±  0.766  ns/op  5.9
-    QuadInstance_Multiplication  avgt   10   76.426  ±  2.298  ns/op  7.4
-    BigDecimal___Division        avgt   10  633.257  ± 10.220  ns/op
-    QuadStatic___Division        avgt   10  248.964  ±  2.217  ns/op  2.5
-    QuadInstance_Division        avgt   10  237.597  ±  0.931  ns/op  2.7
+The times are in nanoseconds per operation. The instance methods of `Quadruple` (`a.add(b)`) change the value
+of an existing instance, the static ones (`Quadruple.add(a, b)`) create a new instance with the result.
+The last column shows how many times the instance methods are faster than `BigDecimal`.
 
-The immutable nature of `BigDecimal`, which means the need to create a new object
-with each arithmetic operation, combined with their usage of dynamically
-allocated memory while performing arithmetic operations, causes extremely
-high load on the garbage collector during intensive calculations on large
-amounts of data.
+| Operation      | Quadruple, instance | Quadruple, static | BigDecimal | Ratio |
+|----------------|--------------------:|------------------:|-----------:|------:|
+| Addition       |                7.00 |              8.07 |        407 |    58 |
+| Subtraction    |                7.10 |              8.03 |        425 |    60 |
+| Multiplication |                65.2 |              65.5 |        515 |   7.9 |
+| Division       |                98.3 |               100 |        444 |   4.5 |
+| Square root    |                 510 |               512 |       3941 |   7.7 |
 
-This significantly reduces the overall performance and causes instability
-in the execution time, while the processor load can be 100% most of the time,
-which means that the performance of other tasks running on the computer
-during such calculations decreases.
+Conversions from and to strings are currently slower than those of `BigDecimal`:
+`toString()` takes 788 ns versus 445 ns, and parsing a string with a 40-digit mantissa takes 2554 ns versus 263 ns.
+Speeding up the parsing is planned for one of the next releases.
 
-Unlike `BigDecimal`, `Quadruple` does not use heap memory in arithmetic operations,
-and the mutable nature of `Quadruple` in many cases allows
-most or even all of the computations to be performed without
-creating new object instances, which gives additional benefits
-on large amounts of data.
+The immutable nature of `BigDecimal` means that each arithmetic operation creates new objects:
+in these benchmarks, from 600 to 800 bytes per operation for the four basic operations, and about 6800 bytes
+for the square root. In intensive calculations on large amounts of data this puts a high load
+on the garbage collector, which takes the time of other processor cores as well,
+so that the performance of other tasks running on the computer decreases.
 
-The following digits were obtained on the same machine when calculating
-on 4,194,304-element arrays
+Unlike `BigDecimal`, the instance methods of `Quadruple` do not use heap memory in these operations,
+and the static ones allocate only the resulting instance (40 bytes). The mutable nature of `Quadruple`
+in many cases allows most or even all of the computations to be performed without creating new object instances,
+which gives additional benefits on large amounts of data.
 
-    Benchmark                    Mode  Cnt    Score     Error  Units  Q/BD ratio
-    ----------------------------------------------------------------------------
-    BigDecimal___Addition        avgt   10  356.115  ± 12.128  ns/op
-    QuadStatic___Addition        avgt   10   54.167  ±  2.190  ns/op   6.6
-    QuadInstance_Addition        avgt   10   33.499  ±  0.182  ns/op  10.6
-    BigDecimal___Subtraction     avgt   10  390.802  ± 18.310  ns/op
-    QuadStatic___Subtraction     avgt   10   59.101  ±  2.333  ns/op   6.6
-    QuadInstance_Subtraction     avgt   10   39.990  ±  0.597  ns/op   9.8
-    BigDecimal___Multiplication  avgt   10  641.846  ± 15.363  ns/op
-    QuadStatic___Multiplication  avgt   10  101.757  ±  4.847  ns/op   6.3
-    QuadInstance_Multiplication  avgt   10   77.441  ±  0.508  ns/op   8.3
-    BigDecimal___Division        avgt   10  714.986  ± 16.402  ns/op
-    QuadStatic___Division        avgt   10  255.274  ±  6.486  ns/op   2.8
-    QuadInstance_Division        avgt   10  225.219  ±  1.297  ns/op   3.2
+The following results were obtained on the same machine when calculating over arrays of 4,194,304 elements
+with a heap of 4 GB. *Clock* is the elapsed time, *CPU* is the CPU time of all the threads of the JVM,
+including the garbage collector, both in nanoseconds per operation. The ratios are those of `BigDecimal`
+to the instance methods.
 
-Note the high measurement error values for `BigDecimals`, which are brought about
-by the operation time instability caused by the high load on the garbage collector.
+| Operation      | Quadruple, instance:<br>clock / CPU | Quadruple, static:<br>clock / CPU | BigDecimal:<br>clock / CPU | Ratio:<br>clock / CPU |
+|----------------|------------:|------------:|-----------:|---------:|
+| Addition       | 18.9 / 18.9 | 22.2 / 27.7 | 450 / 1061 |  24 / 56 |
+| Subtraction    | 18.7 / 18.7 | 22.3 / 27.8 | 469 / 1037 |  25 / 55 |
+| Multiplication | 67.6 / 67.7 | 77.1 / 81.1 | 562 / 1170 | 8.3 / 17 |
+| Division       |   107 / 107 |   119 / 129 |  500 / 999 | 4.7 / 9.3 |
 
-The charts below show the performance ratio in a graphical form.
-The numbers in the charts represent millions of individual operations per second.
+Here `BigDecimal` keeps from 2 to 2.4 processor cores busy on average because of the garbage collection,
+while the instance methods of `Quadruple` use only one.
 
-![Performance at arrays of 64k items](https://github.com/m-vokhm/Quadruple/blob/master/images/Performance_64k.png)
-
-![Performance at arrays of 4M items](https://github.com/m-vokhm/Quadruple/blob/master/images/Performance_4M.png)
-
-A simple set of benchmarks can be found in a [separate project](https://github.com/m-vokhm/Quadruple_benchmarks)
+These numbers are not comparable with those published for the versions up to 1.2.1: the older ones were obtained
+on a different machine with a previous version of the benchmarks, which had a considerable measurement overhead.
 
 #### Usage
 A simple example:
