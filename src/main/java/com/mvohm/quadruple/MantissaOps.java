@@ -18,8 +18,10 @@
 
 package com.mvohm.quadruple;
 
+import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
+
 /**
- * Operations on the mantissa of a {@code Quadruple} that are common to several arithmetic operations.
+ * Operations on the mantissa and the exponent of a {@code Quadruple} that are common to several arithmetic operations.
  */
 final class MantissaOps {
 
@@ -56,5 +58,27 @@ final class MantissaOps {
       q.mantLo = q.mantLo << shift;
     }
   } // static void shiftMantLeft(Quadruple q, int shift) {
+
+  /**
+   * Checks if the exponent of the result exceeds acceptable bounds and sets the
+   * corresponding value in this case.<br>
+   * If it is below {@code  -(128 + lowerBoundTolerance) }, assigns zero to {@code q} and returns {@code true}.
+   * If it is above {@code EXPONENT_OF_MAX_VALUE + upperBoundTolerance}, assigns Infinity to {@code q} and returns {@code true}.
+   * returns {@code false} without changing the value, if the exponent is within the bounds.
+   * @param q the instance to operate on
+   * @param exponent the exponent of the result to be examined
+   * <br>Covered
+   */
+  static boolean exponentWouldExceedBounds(Quadruple q, long exponent, long lowerBoundTolerance, long upperBoundTolerance) {
+    if (exponent > EXPONENT_OF_MAX_VALUE + upperBoundTolerance) { // Overflow, return infinity
+      q.assignInfinity(false);
+      return true;
+    }
+    if (exponent < -(128 + lowerBoundTolerance)) {                            // The result may be subnormal, so expSum may be negative
+      q.assignZero(false);
+      return true;
+    }
+    return false;
+  } // static boolean exponentWouldExceedBounds(Quadruple q, long exponent, long lowerBoundTolerance, long upperBoundTolerance) {
 
 }

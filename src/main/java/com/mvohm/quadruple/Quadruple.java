@@ -1572,26 +1572,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * the product of its previous value and the value of the factor
    */
   public Quadruple multiply(Quadruple factor) {
-    if (isNaN() || factor.isNaN()) return assignNaN();  // NaN * whatever = NaN;
-
-    if (isInfinite()) {
-      if (factor.isZero()) return assignNaN();          // Inf * 0 = NaN
-      return assignInfinity(factor.negative);           // Change sign if factor is negative:
-    }                                                   // Inf * x = Inf, Inf * -x = -Inf...
-
-    if (isZero()) {
-      if (factor.isInfinite()) return assignNaN();      // 0 * Inf = NaN
-      return assignZero(factor.negative);               // Change sign if factor is negative:
-    }                                                   // 0 * x = (x < 0)? -0 : 0; -0 * x = (x < 0)? 0 : -0
-
-    // This is a normal number, non-zero, non-infinity, and factor != NaN
-    if (factor.isInfinite())  return assignInfinity(factor.negative);
-    if (factor.isZero() )     return assignZero(factor.negative);
-
-    // Both are regular numbers
-    multUnsigned(factor);
-    negative ^= factor.negative;                        // Change sign if factor is negative
-    return this;
+    return Multiplication.multiply(this, factor);
   } // public Quadruple multiply(Quadruple factor) {
 
   /**
@@ -1937,11 +1918,11 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /** Just for convenience: 0x0000_0000_0000_7FFFL */
   private static final long LOWER_15_BITS     = 0x0000_0000_0000_7FFFL;
   /** Just for convenience: 0x0000_0000_FFFF_FFFFL */
-  private static final long LOWER_32_BITS     = 0x0000_0000_FFFF_FFFFL;
+  static final long LOWER_32_BITS     = 0x0000_0000_FFFF_FFFFL;
   /** Just for convenience: 0x0000_FFFF_FFFF_FFFFL */
   private static final long LOWER_48_BITS     = 0x0000_FFFF_FFFF_FFFFL;
   /** Just for convenience: 0xFFFF_FFFF_0000_0000L; */
-  private static final long HIGHER_32_BITS    = 0xFFFF_FFFF_0000_0000L;
+  static final long HIGHER_32_BITS    = 0xFFFF_FFFF_0000_0000L;
   /** Just for convenience: 0x8000_0000L; // 2^31 */
   private static final long POW_2_31_L        = 0x8000_0000L; // 2^31
 
@@ -2223,32 +2204,32 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
 
   // Version with thread local
-  private static final ThreadLocal<ThreadLocalBuffers> threadLocalBuffers = ThreadLocal.withInitial(ThreadLocalBuffers::new);
+  static final ThreadLocal<ThreadLocalBuffers> threadLocalBuffers = ThreadLocal.withInitial(ThreadLocalBuffers::new);
 
-  private static class ThreadLocalBuffers {
-    private final long[]  BUFFER_4x32_A       = new long[4];
+  static class ThreadLocalBuffers {
+    final long[]  BUFFER_4x32_A       = new long[4];
 
-    private final long[]  BUFFER_4x64_A       = new long[4];
-    private final long[]  BUFFER_4x64_B       = new long[4];
+    final long[]  BUFFER_4x64_A       = new long[4];
+    final long[]  BUFFER_4x64_B       = new long[4];
 
-    private final long[]  BUFFER_3x64_A       = new long[3];
-    private final long[]  BUFFER_3x64_B       = new long[3];
-    private final long[]  BUFFER_3x64_C       = new long[3];
-    private final long[]  BUFFER_3x64_D       = new long[3];
+    final long[]  BUFFER_3x64_A       = new long[3];
+    final long[]  BUFFER_3x64_B       = new long[3];
+    final long[]  BUFFER_3x64_C       = new long[3];
+    final long[]  BUFFER_3x64_D       = new long[3];
 
-    private final long[]  BUFFER_5x32_A       = new long[5];
-    private final int[]   BUFFER_5x32_A_INT   = new int[5];
-    private final long[]  BUFFER_5x32_B       = new long[5];
-    private final int[]   BUFFER_5x32_B_INT   = new int[5];
+    final long[]  BUFFER_5x32_A       = new long[5];
+    final int[]   BUFFER_5x32_A_INT   = new int[5];
+    final long[]  BUFFER_5x32_B       = new long[5];
+    final int[]   BUFFER_5x32_B_INT   = new int[5];
 
-    private final long[]  BUFFER_6x32_A       = new long[6];
-    private final long[]  BUFFER_6x32_B       = new long[6];
-    private final long[]  BUFFER_6x32_C       = new long[6];
+    final long[]  BUFFER_6x32_A       = new long[6];
+    final long[]  BUFFER_6x32_B       = new long[6];
+    final long[]  BUFFER_6x32_C       = new long[6];
 
-    private final long[]  BUFFER_10x32_A      = new long[10];
-    private final int[]   BUFFER_10x32_A_INT  = new int[10];
+    final long[]  BUFFER_10x32_A      = new long[10];
+    final int[]   BUFFER_10x32_A_INT  = new int[10];
 
-    private final long[]  BUFFER_12x32        = new long[12];
+    final long[]  BUFFER_12x32        = new long[12];
   }
 
   /**
@@ -3776,12 +3757,12 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * @param changeSign if {@code true}, the instance will change its sign, if {@code false}, the sign is not changed.
    * @return this instance with the new value (Infinity or -Infinity)
    */
-  private Quadruple assignInfinity(boolean changeSign) {
+  Quadruple assignInfinity(boolean changeSign) {
     negative ^= changeSign;
     exponent = EXPONENT_OF_INFINITY;
     mantHi = 0; mantLo = 0;
     return this;
-  } // private Quadruple assignInfinity(boolean changeSign) {
+  } // Quadruple assignInfinity(boolean changeSign) {
 
   /********************************************************************************************
    *** Used_by_conversions ********************************************************************
@@ -3939,300 +3920,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
   protected void ____Used_by_arithmetic____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
-  /* **********************************************************************************
-   * Used by multiplication  **********************************************************
-   ********************************************************************************** */
-
-  /** Multiples this instance of {@code Quadruple} by the given {@code Quadruple} factor, ignoring the signs
-   * <br>Uses static arrays
-   * <b><i>BUFFER_5x32_A, BUFFER_5x32_B, BUFFER_10x32_A</i></b>
-   * @param factor the factor to multiply this instance by
-   */
-  private Quadruple multUnsigned(Quadruple factor) {
-    final ThreadLocalBuffers buffers = threadLocalBuffers.get();
-
-    // will use these buffers to hold unpacked mantissas of the factors (5 longs each, 4 x 32 bits + higher (implicit) unity)
-    final long[] factor1 = buffers.BUFFER_5x32_A;
-    final long[] factor2 = buffers.BUFFER_5x32_B;
-    final long[] product = buffers.BUFFER_10x32_A;
-
-    long productExponent =  Integer.toUnsignedLong(exponent)  // Preliminarily evaluate the exponent of the product (may get adjusted)
-                          + Integer.toUnsignedLong(factor.exponent) - EXPONENT_OF_ONE;
-
-    if (exponentWouldExceedBounds(productExponent, 1, 0))         // exp < 129 || exp > EXPONENT_OF_MAX_VALUE, assigns respectively 0 or Infinity
-      return this;
-
-    // put the mantissas into the buffers that will be used by the proper multiplication
-    productExponent = normalizeAndUnpack(factor, productExponent, factor1, factor2); // May decrease productExponent
-    if (productExponent < -129)                               // Product will be less than 1/2 MIN_VALUE
-      return assignZero(false);
-
-    multiplyBuffers(factor1, factor2, product);               // Leaves the higher half-words empty
-    if (productExponent + (product[1] > 1? 1 : 0) <= 0)       // Result is subnormal: round it only once,
-      return makeSubnormalProduct(product, productExponent);  // at the position of its LSB
-
-    final boolean isRoundedUp = roundBuffer(product);
-    productExponent = normalizeProduct(product, productExponent, isRoundedUp);
-    if (productExponent > EXPONENT_OF_MAX_VALUE)                            // Overflow, return infinity
-      return assignInfinity(false);
-
-    packBufferToMantissa(product);
-    exponent = (int)productExponent;
-    return this;
-  } // private void multUnsigned(Quadruple factor) {
-
-  /**
-   * Prepares the mantissas for being multiplied:<br>
-   * if one of the factors is subnormal, normalizes it and appropriately corrects the exponent of the product,
-   * then unpack both mantissas to buffers {@code buffer1}, {@code buffer2}.
-   * @param factor the factor to multiply this by
-   * @param productExponent preliminary evaluated value of the exponent of the product
-   * @param buffer1 a buffer to hold unpacked mantissa of one of the factors (5 longs, each holds 32 bits )
-   * @param buffer2 a buffer to hold unpacked mantissa of the other factor
-   * @return the exponent of the product, corrected in case if one of the factors is subnormal
-   * <br>Covered
-   */
-  private long normalizeAndUnpack(Quadruple factor, long productExponent, long[] buffer1, long[] buffer2) {
-
-    // If one of the numbers is subnormal, put its mantissa in mantHi, mantLo
-    long factorMantHi = factor.mantHi, factorMantLo = factor.mantLo;
-    boolean oneIsSubnormal = false;
-    if (exponent == 0) {                 // this is subnormal
-      oneIsSubnormal = true;
-    } else if (factor.exponent == 0) {   // factor is subnormal, copy it's mantissa to this and this to mantHi, mantLo
-      factorMantHi = this.mantHi; factorMantLo = this.mantLo;
-      this.mantHi = factor.mantHi; this.mantLo = factor.mantLo;
-      oneIsSubnormal = true;
-    }
-
-    if (oneIsSubnormal) {       // Subnotmal's mantissa is here now. Normalize it and adjust exponent
-      final int lz = MantissaOps.numberOfLeadingZeros(this);
-      productExponent -= lz;
-      if (productExponent < -129)  // Product would be less than (MIN_VALUE / 2)
-        return productExponent;
-      MantissaOps.shiftMantLeft(this, lz+1); // Normalize mantissa
-    }
-
-    unpack_To5x32(mantHi, mantLo, buffer1);
-    unpack_To5x32(factorMantHi, factorMantLo, buffer2);
-    return productExponent;
-  } // private long normalizeAndUnpack(Quadruple factor, long productExponent, long[] buffer1, long[] buffer2) {
-
-  /**
-   * Multiplies the value stored in {@code factor1} as unpacked 128-bit}<br>
-   * {@code (4 x 32 bit + highest (implicit) unity)}
-   * <br>
-   * by the value stored in factor2 of the same format and saves the result
-   * in the {@code product} as unpacked 256-bit value}<br>
-   * {@code (8 x 32 bit + 1 or 2 highest bits of the product + 0)  }
-   * @param factor1 contains the unpacked value of factor1
-   * @param factor2 contains the unpacked value of factor2
-   * @param product gets filled with the unpacked value of the product
-   */
-  private static void multiplyBuffers(long[] factor1, long[] factor2, long[] product) {
-    assert(factor1.length == factor2.length && product.length == factor1.length * 2):
-          "Factors' lengths must be equal to each other and twice less than the product's length";
-
-    Arrays.fill(product, 0);
-    final int maxIdxFact = factor1.length - 1;
-    long sum = 0;
-
-    for (int i = maxIdxFact; i >= 0; i--) { // compute partial 32-bit products
-      for (int j = maxIdxFact; j >= 0; j--) {
-        sum = factor1[i] * factor2[j];
-        product[i + j + 1] += sum & LOWER_32_BITS;
-        product[i + j] += (sum >>> 32) + (product[i + j + 1] >>> 32);
-        product[i + j + 1] &= LOWER_32_BITS;
-      }
-    }
-  } // private static void multiplyBuffers(long[] factor1, long[] factor2, long[] product) {
-
-  /**
-   * Rounds the content of the given unpacked buffer
-   * so that it contains 128 bits of the fractional part of the product.
-   * The integer part of the product of two mantissas is contained in the lowest bits of it buffer[1],
-   * the fractional part is contained in the lower half-words of buffer[2]..buffer[6].
-   * If bit 129 (counting rightwards starting from the point position),
-   * i.e. bit 31 of buffer[6], is 1, the content of buffer[1] -- buffer[5] gets incremented.
-   * @return a flag signifying that the number is actually rounded up,
-   * used to prevent unnecessary rounding in the future
-   */
-  private boolean roundBuffer(long[] buffer) {
-    buffer[6] += 0x8000_0000L;               // it's 1/2 of the LSB. Round half-up
-    if ((buffer[6] & 0x1_0000_0000L) == 0)   // no carry at all
-      return false;
-
-    for (int i = 5;; i--) {             // it will inevitably break, at most at the last iteration
-      buffer[i + 1] = 0;                // If there's carry here, the lower word = 0
-      buffer[i]++;                      // propagate the carry. The higher half-word is always 0
-      if ((buffer[i] & 0x1_0000_0000L) == 0) // Still 0. No carry to the next higher word
-        break;
-    }
-    return true;
-  } // private boolean roundBuffer(long[] buffer) {
-
-  /**
-   * Normalizes a product of multiplication.<br>
-   * The product may be => 2 (e.g. 1.9 * 1.9 = 3.61), in this case it should be
-   * divided by two, and the exponent should be incremented.
-   * @param product a buffer containing the product
-   * @param productExponent preliminary evaluated exponent of the product (may get adjusted)
-   * @param isRoundedUp a flag signifying that rounding should not be applied
-   * @return the exponent of the product, perhaps adjusted
-   */
-  private long normalizeProduct(long[] product, long productExponent, boolean isRoundedUp) {
-    if (product[1] > 1) {                   // Carry to the highest (implied) bit --
-      productExponent++;
-      if (productExponent <= EXPONENT_OF_MAX_VALUE)
-        shiftBufferRight(product, isRoundedUp);
-    }
-    return productExponent;
-  } // private long normalizeProduct(long[] product, long productExponent, boolean isRoundedUp) {
-
-  /**
-   * Packs unpacked mantissa held in the given buffer
-   * (0, 1 (integer part, i.e. implicit unity), + 4 longs containing 32 bits each)
-   * into the {@code mantLo}, {@code mantHi} fields of this instance
-   * @param buffer of 6 (at least) longs, containing the fractional part of the mantissa in the lower halves of words 2..5
-   * <br> Covered (no special data required)
-   */
-  private void packBufferToMantissa(long[] buffer) {
-    mantLo = buffer[5] & LOWER_32_BITS | (buffer[4] << 32);
-    mantHi = buffer[3] & LOWER_32_BITS | (buffer[2] << 32);
-  } // private void packBufferToMantissa(long[] buffer) {
-
-  /**
-   * Assigns to this instance the subnormal value of the product of two mantissas, contained in the given buffer
-   * as an unrounded 258-bit value {@code P} (the integer part in {@code product[1]},
-   * 256 bits of the fractional part in the lower halves of {@code product[2]..product[9]}).
-   * The value of the product is {@code P * 2^(productExponent - EXPONENT_BIAS - 256)}, so the mantissa
-   * of the subnormal result is {@code P >>> (129 - productExponent)}, rounded half-up by the highest shifted-out bit.
-   * If the rounding gives {@code 2^128}, the result is {@code MIN_NORMAL}.
-   * @param product the buffer containing the product of the mantissas
-   * @param productExponent the preliminary biased exponent of the product (as if the product were less than 2),
-   * from 0 to -129 (from -1, if the integer part of the product is 2 or 3)
-   * @return this instance, with the new value
-   */
-  private Quadruple makeSubnormalProduct(long[] product, long productExponent) {
-    final int shift = (int)(129 - productExponent);          // 129..258
-    mantLo = bitsOfBuffer(product, shift);
-    mantHi = bitsOfBuffer(product, shift + 64);
-    exponent = 0;
-    if ((bitsOfBuffer(product, shift - 1) & 1) != 0)          // The highest shifted-out bit is 1, round up
-      if (++mantLo == 0 && ++mantHi == 0)
-        exponent = 1;                                         // MIN_NORMAL
-    return this;
-  } // private Quadruple makeSubnormalProduct(long[] product, long productExponent) {
-
-  /**
-   * Extracts 64 bits from an unpacked buffer, containing 32 bits in each word, the lowest bits in the last word.
-   * @param buffer the buffer
-   * @param position the position of the lowest bit to extract (0 is the lowest bit of the last word)
-   * @return the bits from {@code position} to {@code position + 63}; the bits beyond the buffer are 0
-   */
-  private static long bitsOfBuffer(long[] buffer, int position) {
-    final int lastWord = buffer.length - 1;
-    long result = 0;
-    for (int word = position / 32; word <= position / 32 + 2 && word <= lastWord; word++) {
-      final long bits = buffer[lastWord - word] & LOWER_32_BITS;
-      final int offset = word * 32 - position;               // the position of the lowest bit of the word in the result
-      if (offset < 0)
-        result |= bits >>> -offset;
-      else if (offset < 64)
-        result |= bits << offset;
-    }
-    return result;
-  } // private static long bitsOfBuffer(long[] buffer, int position) {
-
-  /**
-   * Shifts the contents of a buffer, containing the unpacked mantissa
-   * of a Quadruple as the lower halves of {@code buffer[2] -- buffer[5]}, rightwards one bit.
-   * Rounds it up unless the {@code isRoundedUp} parameter is {@code true}.
-   * @param buffer the buffer of (at least) 6 longs, containing the mantissa of a Quadruple value
-   * @param isRoundedUp a flag to prevent extra rounding in case if the value is already rounded up
-   */
-  private void shiftBufferRight(long[] buffer, boolean isRoundedUp) {
-    if (isRoundedUp)
-      shiftBuffRightWithoutRounding(buffer);
-    else
-      shiftBuffRightWithRounding(buffer); // There can't be carry to the highest (implied) bit, no need to check it
-  } // private void shiftBufferRight(long[] buffer, boolean isRoundedUp) {
-
-  /**
-   * Shifts the contents of a buffer, containing the unpacked mantissa
-   * of a Quadruple as the lower halves of {@code buffer[2] -- buffer[5]}, rightwards one bit, and rounds it up.
-   * @param buffer the buffer of (at least) 6 longs, containing the mantissa of a Quadruple value
-   */
-  private void shiftBuffRightWithRounding(long[] buffer) {
-    final long carry = buffer[5] & 1;
-    shiftBuffRightWithoutRounding(buffer);
-    buffer[5] += carry;                   // former LSB, currently shifted out
-    for (int i = 5; i >= 2; i--) {        // Propagate carry.
-      if ((buffer[i] & HIGHER_32_BITS) != 0) { // OVerflow of the lower 32 bits
-        buffer[i] &= LOWER_32_BITS;
-        buffer[i - 1]++;                  // Add carry to the next higher word
-      }
-    }
-  } // private void shiftBuffRightWithRounding(long[] buffer) {
-
-  /**
-   * Shifts the contents of a buffer, containing the unpacked mantissa
-   * of a Quadruple as the lower halves of {@code buffer[2] -- buffer[5]}, rightwards one bit, without rounding it up
-   * (the shifted-out LSB is just truncated).
-   * @param buffer the buffer of (at least) 6 longs, containing the mantissa of a Quadruple value
-   */
-  private void shiftBuffRightWithoutRounding(long[] buffer) {
-    for (int i = 5; i >= 2; i--)
-      buffer[i] = (buffer[i] >>> 1) | (buffer[i - 1] & 1) << 31;
-  } // private void shiftBuffRightWithoutRounding(long[] buffer) {
-
-  /**
-   * Unpacks the value of the two longs, containing 128 bits of a fractional
-   * part of the mantissa, to an "unpacked" buffer, that consists of 5 longs,
-   * the first of which contains the integer part of the mantissa, aka implicit
-   * unity (that is always 1), and the others (the items
-   * {@code buffer[1] -- buffer[4]}) contain 128 bits of the fractional part in
-   * their lower halves (bits 31 - 0), the highest 32 bits in
-   * {@code buffer[1]). @param factHi the higher 64 bits of the fractional part
-   * of the mantissa
-   *
-   * @param mantLo
-   *          the lower 64 bits of the fractional part of the mantissa
-   * @param buffer
-   *          the buffer to hold the unpacked mantissa, should be array of at
-   *          least 5 longs
-   * @return the buffer holding the unpacked value (the same reference as passed
-   *         in as the {@code buffer} parameter
-   */
-  private static long[] unpack_To5x32(long mantHi, long mantLo, long[] buffer) {
-    buffer[0] = 1;
-    buffer[1] = mantHi >>> 32;
-    buffer[2] = mantHi & LOWER_32_BITS;
-    buffer[3] = mantLo >>> 32;
-    buffer[4] = mantLo & LOWER_32_BITS;
-    return buffer;
-  } // private static long[] unpack_To5x32(long factHi, long factLo, long[] buffer) {
-
-  /** Unpacks the value of the two longs, containing 128 bits of a fractional part of the mantissa,
-   * to an "unpacked" buffer, that consists of 5 ints,
-   * the first of which contains the integer part of the mantissa, aka implicit unity (that is always 1),
-   * and the others (the items {@code buffer[1] -- buffer[4]}) contain 128 bits
-   * of the fractional part (bits 31 - 0),
-   * the highest 32 bits in {@code buffer[1]).
-   * @param factHi the higher 64 bits of the fractional part of the mantissa
-   * @param mantLo the lower 64 bits of the fractional part of the mantissa
-   * @param buffer the buffer to hold the unpacked mantissa, should be array of at least 5 longs
-   * @return the buffer holding the unpacked value (the same reference as passed in as the {@code buffer} parameter
-   */
-  private static int[] unpack_To5x32(long mantHi, long mantLo, int[] buffer) {
-    buffer[0] = 1;
-    buffer[1] = (int)(mantHi >>> 32);
-    buffer[2] = (int)(mantHi);
-    buffer[3] = (int)(mantLo >>> 32);
-    buffer[4] = (int)(mantLo);
-    return buffer;
-  } // private static int[] unpack_To5x32(long factHi, long factLo, int[] buffer) {
-
   protected void ____Used_By_division____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
   /* **********************************************************************************
@@ -4257,7 +3944,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     long quotientExponent = Integer.toUnsignedLong(exponent) // Preliminarily evaluate the exponent of the quotient (may get adjusted)
                           - Integer.toUnsignedLong(divisor.exponent) + EXPONENT_OF_ONE;
 
-    if (exponentWouldExceedBounds(quotientExponent, 0, 1)) // exp < -128 || exp > EXPONENT_OF_MAX_VALUE + 1, Assigns respective values if exp exceeds bounds
+    if (MantissaOps.exponentWouldExceedBounds(this, quotientExponent, 0, 1)) // exp < -128 || exp > EXPONENT_OF_MAX_VALUE + 1, Assigns respective values if exp exceeds bounds
       return this;
 
     boolean needToDivide = true;
@@ -4270,7 +3957,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
         if (divisor.mantHi == 0 && divisor.mantLo == 0) // Divisor == 2^n, mantissa remains unchanged
           needToDivide = false;                     // Mark that actual division not needed
         else                                        // divisor != 2^n
-          unpack_To5x32(divisor.mantHi, divisor.mantLo, divisorBuff);  // divisor as an array of long containing the unpacked mantissa
+          Buffers.unpack_To5x32(divisor.mantHi, divisor.mantLo, divisorBuff);  // divisor as an array of long containing the unpacked mantissa
       }
     } else {                                        // At least one is subnormal
       quotientExponent = normalizeAndUnpackSubnormals(quotientExponent, divisor, divisorBuff);
@@ -4279,7 +3966,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     if (needToDivide)
       quotientExponent = doDivide(quotientExponent, divisorBuff); // *** Proper division
 
-    if (exponentWouldExceedBounds(quotientExponent, 0, 0)) // exp < -128 || exp > EXPONENT_OF_MAX_VALUE, Assigns respective values if exp exceeds bounds
+    if (MantissaOps.exponentWouldExceedBounds(this, quotientExponent, 0, 0)) // exp < -128 || exp > EXPONENT_OF_MAX_VALUE, Assigns respective values if exp exceeds bounds
       return this;
 
     if (quotientExponent <= 0)
@@ -4288,27 +3975,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     exponent = (int)quotientExponent;
     return this;
   } // private Quadruple divideUnsigned(Quadruple divisor) { // 20.10.17 10:26:36
-
-  /**
-   * Checks if the exponent of the result exceeds acceptable bounds and sets the
-   * corresponding value in this case.<br>
-   * If it is below {@code  -(128 + lowerBoundTolerance) }, assigns zero to this instance and returns {@code true}.
-   * If it is above {@code EXPONENT_OF_MAX_VALUE + upperBoundTolerance}, assigns Infinity to this instance and returns {@code true}.
-   * returns {@code false} without changing the value, if the exponent is within the bounds.
-   * @param exponent the exponent of the result to be examined
-   * <br>Covered
-   */
-  private boolean exponentWouldExceedBounds(long exponent, long lowerBoundTolerance, long upperBoundTolerance) {
-    if (exponent > EXPONENT_OF_MAX_VALUE + upperBoundTolerance) {// Overflow, return infinity
-      assignInfinity(false);
-      return true;
-    }
-    if (exponent < -(128 + lowerBoundTolerance)) {                            // The result may be subnormal, so expSum may be negative
-      assignZero(false);
-      return true;
-    }
-    return false;
-  } // private boolean exponentWouldExceedBounds(long exponent, long lowerBoundTolerance, long upperBoundTolerance) {
 
   /**
    * Normalizes the operands and unpacks the divisor:<br>
@@ -4329,7 +3995,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     if (divisor.exponent == 0) {                // Divisor is subnormal
       quotientExponent += normalizeAndUnpackDivisor(divisor, divisorBuff);  // normalize and unpack
     } else                                       // Divisor is normal
-      unpack_To5x32(divisor.mantHi, divisor.mantLo, divisorBuff); // just unpack
+      Buffers.unpack_To5x32(divisor.mantHi, divisor.mantLo, divisorBuff); // just unpack
     return quotientExponent;
   } // private long normalizeAndUnpackSubnormals(long quotientExponent, Quadruple divisor, long[] divisorBuff) {
 
@@ -4378,7 +4044,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
       mantLo = 0;
     }
 
-    unpack_To5x32(mantHi, mantLo, buffer);
+    Buffers.unpack_To5x32(mantHi, mantLo, buffer);
     return result; // exp correction = shift value - 1, it's 0 for MIN_NORMAL / 2
   } // private static long normalizeAndUnpackDivisor(Quadruple divisor, long[] buffer) {
 
