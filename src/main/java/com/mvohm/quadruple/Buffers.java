@@ -20,6 +20,10 @@ package com.mvohm.quadruple;
 
 import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
 
+import java.util.Arrays;
+
+import com.mvohm.quadruple.Quadruple.ThreadLocalBuffers;
+
 /**
  * Operations on arrays holding unpacked mantissas that are common to several operations.
  */
@@ -73,5 +77,81 @@ final class Buffers {
     buffer[4] = (int)(mantLo);
     return buffer;
   } // static int[] unpack_To5x32(long mantHi, long mantLo, int[] buffer) {
+
+  /**
+   * Unpacks the mantissa of a 192-bit quasidecimal (4 longs: exp10, mantHi, mantMid, mantLo)
+   * to a buffer of 6 longs, where the least significant 32 bits of each long contains
+   * respective 32 bits of the mantissa
+   * @param qd192 array of 4 longs containing the number to unpack
+   * @param buff_6x32 buffer of 6 long to hold the unpacked mantissa
+   */
+  static void unpack_3x64_to_6x32(long[] qd192, long[] buff_6x32) {
+    buff_6x32[0] = qd192[1] >>> 32;
+    buff_6x32[1] = qd192[1] & LOWER_32_BITS;
+    buff_6x32[2] = qd192[2] >>> 32;
+    buff_6x32[3] = qd192[2] & LOWER_32_BITS;
+    buff_6x32[4] = qd192[3] >>> 32;
+    buff_6x32[5] = qd192[3] & LOWER_32_BITS;
+  } // static void unpack_3x64_to_6x32(long[] qd192, long[] buff_6x32) {
+
+  /**
+   * Multiplies mantissas of two packed quasidecimal values
+   * (each is an array of 4 longs, exponent + 3 x 64 bits of mantissa)
+   * Returns the product as unpacked buffer of 12 x 32 (12 x 32 bits of product)<br>
+   * uses static arrays <b><i>BUFFER_6x32_A, BUFFER_6x32_B, BUFFER_12x32</b></i>
+   * @param factor1 an array of longs containing factor 1 as packed quasidecimal
+   * @param factor2 an array of longs containing factor 2 as packed quasidecimal
+   * @return BUFF_12x32 filled with the product of mantissas
+   */
+  static long[] multPacked3x64_simply(long[] factor1, long[] factor2) {
+    final ThreadLocalBuffers buffers = Quadruple.threadLocalBuffers.get();
+    final long[] buff12x32 = buffers.BUFFER_12x32;
+    final long[] buff6x32a = buffers.BUFFER_6x32_A;
+    final long[] buff6x32b = buffers.BUFFER_6x32_B;
+
+    Arrays.fill(buff12x32, 0);
+    // TODO2 19.01.16 21:23:06 for the next version -- rebuild the table of powers to make the numbers unpacked, to avoid packing/unpacking
+    unpack_3x64_to_6x32(factor1, buff6x32a);
+    unpack_3x64_to_6x32(factor2, buff6x32b);
+
+    for (int i = 5; i >= 0; i--) // compute partial 32-bit products
+      for (int j = 5; j >= 0; j--) {
+        final long part = buff6x32a[i] * buff6x32b[j];
+        buff12x32[j + i + 1] += part & LOWER_32_BITS;
+        buff12x32[j + i] += part >>> 32;
+      }
+
+    for (int i = 11; i > 0; i--) { // Carry higher bits of the product to the lower bits of the next word
+      buff12x32[i - 1] += buff12x32[i] >>> 32;
+      buff12x32[i] &= LOWER_32_BITS;
+    }
+    return buff12x32;
+  } // static long[] multPacked3x64_simply(long[] factor1, long[] factor2) {
+
+  /**
+   * converts 192 most significant bits of the mantissa of a number from an unpacked quasidecimal form (where 32 least significant bits only used)
+   * to a packed quasidecimal form (where buff[0] contains the exponent and buff[1]..buff[3] contain 3 x 64 = 192 bits of mantissa)
+   * @param unpackedMant a buffer of at least 6 longs containing an unpacked value
+   * @param result a buffer of at least 4 long to hold the packed value
+   * @return packedQD192 with words 1..3 filled with the packed mantissa. packedQD192[0] is not affected.
+   */
+  static long[] pack_12x32_to_3x64(long[] unpackedMant, long[] result) {
+    result[1] = (unpackedMant[0]   << 32) + unpackedMant[1];
+    result[2] = (unpackedMant[2]   << 32) + unpackedMant[3];
+    result[3] = (unpackedMant[4]   << 32) + unpackedMant[5];
+    return result;
+  } // static long[] pack_12x32_to_3x64(long[] unpackedMant, long[] result) {
+
+  /**
+   * Checks if the buffer is empty (contains nothing but zeros)
+   * @param buffer the buffer to check
+   * @return {@code true} if the buffer is empty, {@code false} otherwise
+   */
+  static boolean isEmpty(long[] buffer) {
+    for (int i = 0; i < buffer.length; i++)
+      if (buffer[i] != 0)
+        return false;
+    return true;
+  } // static boolean isEmpty(long[] buffer) {
 
 }
