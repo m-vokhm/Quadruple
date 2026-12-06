@@ -601,7 +601,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     exp2 = (expNegative? -exp2 : exp2) + EXPONENT_BIAS; // Make it biased
 
     if (exp2 <= 0)                                      // subnormal
-      exp2 = makeSubnormal(exp2);
+      exp2 = MantissaOps.makeSubnormal(this, exp2);
     exponent = (int)exp2;
 
     if (exponent == EXPONENT_OF_INFINITY)                            // if after rounding up, it has grown up to Infinity
@@ -1660,30 +1660,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * the quotient of the previous value of this Quadruple divided by the given divisor
    */
   public Quadruple divide(Quadruple divisor) {
-    if (isNaN() || divisor.isNaN()) return assignNaN(); // NaN / whatever = NaN;
-
-    if (isInfinite()) {
-      if (divisor.isInfinite()) return assignNaN();     // Inf / Inf = NaN
-      return assignInfinity(divisor.negative);          // Inf / x = Inf, Inf / -x = -Inf...
-    }
-
-    if (isZero()) {
-      if (divisor.isZero()) return assignNaN();         // 0 / 0 = NaN
-      return assignZero(divisor.negative);              // 0 / x = 0, 0 / -x = -0, etc.
-    }
-
-    // This is a normal number, not a zero, not an infinity, and divisor != NaN
-    if (divisor.isInfinite())
-      return assignZero(divisor.negative);              // x / Inf = 0, x / -Inf = -0
-
-    if (divisor.isZero() )
-      return assignInfinity(divisor.negative);          // x / 0 = Inf, x / -0 = -Inf
-
-    // Both are regular numbers, do divide
-    divideUnsigned(divisor);                            // ignores signs
-
-    negative ^= divisor.negative;                       // x  / -y = -(x / y)
-    return this;
+    return Division.divide(this, divisor);
   } // public Quadruple divide(Quadruple divisor) {
 
   /**
@@ -1781,7 +1758,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
     long absExp = (exponent & LOWER_32_BITS) - EXPONENT_BIAS; // unbiased exponent
     if (exponent == 0)                                  // subnormal
-      absExp  -= normalizeMantissa();                   // It returns 0 for MIN_NORMAL / 2, 1 for MIN_NORMAL / 4... no additional correction is needed
+      absExp  -= MantissaOps.normalizeMantissa(this);   // It returns 0 for MIN_NORMAL / 2, 1 for MIN_NORMAL / 4... no additional correction is needed
     exponent = (int)(absExp / 2 + EXPONENT_BIAS);       // the exponent of the root
     final long argMantHi = mantHi, argMantLo = mantLo;  // the normalized mantissa of the argument, for the exact rounding
 
@@ -2002,7 +1979,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /** Not a number */
   private static final Quadruple NaN          = new Quadruple().assignNaN();
   /** Quadruple with value of 1.0 */
-  private static final Quadruple ONE          = new Quadruple().assign(1);
+  static final Quadruple ONE          = new Quadruple().assign(1);
 
   private static final Quadruple NEGATIVE_INFINITY         = new Quadruple().assignNegativeInfinity();
   private static final Quadruple POSITIVE_INFINITY         = new Quadruple().assignPositiveInfinity();
@@ -3102,57 +3079,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     return exp2;
   } // private long assigndMantValue(BigDecimal mant2, long exp2, boolean negExp) {
 
-  /**
-   * For a Quadruple with a normal mantissa (with implied unity)
-   * and non-positive biased exponent, converts it into the conventional subnormal form, with the exponent = 0
-   * and the mantissa shifted rightwards with explicit 1 in the appropriate position.<br>
-   * Shifts mantissa rightwards by |exp2| + 1 bits, sets explicit 1, and rounds it up, taking into account the bits having been shifted-out
-   * @param exp2 the exponent of the newly-found subnormal value (always negative)
-   * @return the exponent for the new value, 0 in an ordinary case, an 1 if the rounding has led to overflow of the mantissa
-   */
-  private long makeSubnormal(long exp2) {
-    exp2 = -exp2;                               // just for convenience
-    if (exp2 > 127) {                           // Effectively 0 or MIN_VALUE
-      mantLo = mantHi = 0;
-      if (exp2 == 128) mantLo++;                // MIN_VALUE
-      return 0;                                 // exp2 >= 129 means 0
-    }
-
-    final long shiftedOutBit = shiftMantissa(exp2);
-
-    exp2 = 0;                                   // it's subnormal
-    if (shiftedOutBit != 0)
-      if (++mantLo == 0 && ++mantHi == 0)       // Round up. carry beyond the higher word?
-        exp2++;                                 // it becomes MIN_NORMAL
-
-    return exp2;
-  } // private long makeSubnormal(long exp2) {
-
-  /**
-   * Shifts the mantissa by exp2 + 1 bits rightwards, to make a conventional subnormal value
-   * @param exp2 unbiased exponent of the value (negated)
-   * @return the highest bit that has been shifted out beyond the two longs of mantissa (1L if it was 1, 0 otherwise)
-   */
-  private long shiftMantissa(long exp2) {
-    long shiftedOut = mantLo & 1;                // The highest of shifted out bits to evaluate carry
-    mantLo = (mantLo >>> 1) | (mantHi << 63);
-    mantHi = (mantHi >>> 1) | HIGH_BIT;          // move 1 bit right and set unity that was implied
-
-    if (exp2 >= 64) {                            // the higher word move into the lower
-      if (exp2 == 64)
-        shiftedOut = mantLo >>> 63;              // former lowest bit of mantHi now is the highest bit of mantLo
-      else
-        shiftedOut = (mantHi >>> (exp2 - 65)) & 1; // one of the bits of the high word
-      mantLo = mantHi >>> exp2 - 64;
-      mantHi = 0;
-    } else if (exp2 > 0) {                      // Shift both words
-      shiftedOut = (mantLo >>> exp2 - 1) & 1;
-      mantLo = (mantLo >>> exp2) | (mantHi << 64 - exp2);
-      mantHi = mantHi >>> exp2;
-    }
-    return shiftedOut;
-  } // private long shiftMantissa(long exp2) {
-
   /********************************************************************************************
    *** Used by assign(String s) ***************************************************************
    ********************************************************************************************/
@@ -3500,7 +3426,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
         fillOwnerMantissaFrom(product);       // 128 bits mantHi, mantLo from unpacked buffer
         if (exp2 <= 0)
-          exp2 = owner.makeSubnormal(exp2);   // Shift to the right by exp2 bits, may correct exp2 in case of rounding up
+          exp2 = MantissaOps.makeSubnormal(owner, exp2); // Shift to the right by exp2 bits, may correct exp2 in case of rounding up
       } else {
         exp2+= roundUp(product);              // round up, may require exponent correction
         fillOwnerMantissaFrom(product);
@@ -3744,12 +3670,12 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * @param changeSign if {@code true}, the instance will change its sign, if {@code false}, the sign is not changed.
    * @return this instance with the new value (+1 or -1)
    */
-  private Quadruple assignOne(boolean changeSign) {
+  Quadruple assignOne(boolean changeSign) {
     negative ^= changeSign;
     exponent = EXPONENT_OF_ONE;
     mantHi = 0; mantLo = 0;
     return this;
-  } // private Quadruple assignOne(boolean changeSign) {
+  } // Quadruple assignOne(boolean changeSign) {
 
   /**
    * Assigns the value of Infinity or -Infinity,
@@ -3922,422 +3848,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
   protected void ____Used_By_division____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
-  /* **********************************************************************************
-   * Used by division *****************************************************************
-   ********************************************************************************** */
 
-  /**
-   * Divides this instance of {@code Quadruple} by the given {@code Quadruple} divisor, ignoring their signs
-   * <br>Uses static arrays
-   * <b><i>BUFFER_5x32_A_INT, BUFFER_5x32_B, BUFFER_10x32_A_INT, BUFFER_10x32_B</i></b>
-   * 20.10.17 10:26:36 A new version with probable doubling of the dividend and
-   * simplified estimation of the quotient digit and simplified estimation of the necessity of rounding up the result
-   * @param divisor the divisor to divide this instance by
-   * <br>Covered
-   */
-  private Quadruple divideUnsigned(Quadruple divisor) {
-    if (divisor.compareMagnitudeTo(ONE) == 0)       // x / 1 = x;
-      return this;
-    if (compareMagnitudeTo(divisor) == 0)           // x / x = 1;
-      return assignOne(false);
-
-    long quotientExponent = Integer.toUnsignedLong(exponent) // Preliminarily evaluate the exponent of the quotient (may get adjusted)
-                          - Integer.toUnsignedLong(divisor.exponent) + EXPONENT_OF_ONE;
-
-    if (MantissaOps.exponentWouldExceedBounds(this, quotientExponent, 0, 1)) // exp < -128 || exp > EXPONENT_OF_MAX_VALUE + 1, Assigns respective values if exp exceeds bounds
-      return this;
-
-    boolean needToDivide = true;
-    final int[] divisorBuff = threadLocalBuffers.get().BUFFER_5x32_A_INT;
-    if (exponent != 0 & divisor.exponent != 0) {    // both are normal
-      if (mantHi == divisor.mantHi && mantLo == divisor.mantLo) { // Mantissas are equal, result. mantissa = 1
-        mantHi = mantLo = 0;                        // will return 2 ^ (exp1 - exp2)
-        needToDivide = false;                       // Mark that actual division not needed
-      } else {                                      // Mantissas differ, division may be needed
-        if (divisor.mantHi == 0 && divisor.mantLo == 0) // Divisor == 2^n, mantissa remains unchanged
-          needToDivide = false;                     // Mark that actual division not needed
-        else                                        // divisor != 2^n
-          Buffers.unpack_To5x32(divisor.mantHi, divisor.mantLo, divisorBuff);  // divisor as an array of long containing the unpacked mantissa
-      }
-    } else {                                        // At least one is subnormal
-      quotientExponent = normalizeAndUnpackSubnormals(quotientExponent, divisor, divisorBuff);
-    }
-
-    if (needToDivide)
-      quotientExponent = doDivide(quotientExponent, divisorBuff); // *** Proper division
-
-    if (MantissaOps.exponentWouldExceedBounds(this, quotientExponent, 0, 0)) // exp < -128 || exp > EXPONENT_OF_MAX_VALUE, Assigns respective values if exp exceeds bounds
-      return this;
-
-    if (quotientExponent <= 0)
-      quotientExponent = makeSubnormal(quotientExponent);
-
-    exponent = (int)quotientExponent;
-    return this;
-  } // private Quadruple divideUnsigned(Quadruple divisor) { // 20.10.17 10:26:36
-
-  /**
-   * Normalizes the operands and unpacks the divisor:<br>
-   * normalizes the mantissa of this instance as needed, if it's subnormal;
-   * unpacks the mantissa of the divisor into divisorBuff and normalizes the unpacked value if the divisor is subnormal
-   * (the divisor itself remains unchanged);
-   * adjusts appropriately the quotientExponent.
-   * @param quotientExponent preliminary evaluated exponent of the divisor, gets corrected and returned
-   * @param divisor  the divisor to unpack and normalize as needed
-   * @param divisorBuff the buffer to unpack the divisor into
-   * @return the exponent of the quotient, adjusted accordingly to the normalization results
-   * <br>Covered
-   */
-  private long normalizeAndUnpackSubnormals(long quotientExponent, Quadruple divisor, int[] divisorBuff) {
-    if (exponent == 0)                           // Dividend is subnormal
-      quotientExponent -= normalizeMantissa();
-
-    if (divisor.exponent == 0) {                // Divisor is subnormal
-      quotientExponent += normalizeAndUnpackDivisor(divisor, divisorBuff);  // normalize and unpack
-    } else                                       // Divisor is normal
-      Buffers.unpack_To5x32(divisor.mantHi, divisor.mantLo, divisorBuff); // just unpack
-    return quotientExponent;
-  } // private long normalizeAndUnpackSubnormals(long quotientExponent, Quadruple divisor, long[] divisorBuff) {
-
-  /**
-   * Shifts the mantissa (of a subnormal value) leftwards so that it has
-   * the conventional format (with implied higher unity to the left of the highest bit of mantHi
-   * and higher 64 bits of the fractional part in mantHi)
-   * @return the number of bits the mantissa is shifted by, minus one (e.g. 0 for MIN_NORMAL / 2)
-   * to use as an exponent correction
-   * <br>Covered
-   */
-  private long normalizeMantissa() {
-    int shift = Long.numberOfLeadingZeros(mantHi);
-    if (shift == 64)
-      shift += Long.numberOfLeadingZeros(mantLo);
-    MantissaOps.shiftMantLeft(this, shift + 1); // shift by at least one position (for MIN_NORMAL / 2)
-    return shift;             // exponent correction = shift value - 1, it's 0 for MIN_NORMAL / 2
-  } // private long normalizeMantissa() {
-
-  /**
-   * Unpacks the mantissa of the given divisor into the given buffer and normalizes it,
-   * so that the buffer contains the MSB in the LSB of buffer[0]
-   * and up to 127 bits in the lower halves of buffer[1] -- buffer[4]
-   * @param divisor a subnormal Quadruple whose mantissa is to be unpacked and normalizes
-   * @param buffer a buffer of at least 5 longs to unpack the mantissa to
-   * @return the number of bits the mantissa is shifted by, minus one (e.g. 0 for MIN_NORMAL / 2)
-   * to use as an exponent correction
-   * <br>Covered
-   */
-  private static long normalizeAndUnpackDivisor(Quadruple divisor, int[] buffer) {
-    long mantHi = divisor.mantHi, mantLo = divisor.mantLo;
-    int shift = Long.numberOfLeadingZeros(mantHi); // the highest 1 will be the implied unity -- shift-out it
-    if (shift == 64)
-      shift += Long.numberOfLeadingZeros(mantLo);
-    final long result = shift; shift++;
-
-    if (shift <= 64) {
-      mantHi = (mantHi << shift) + (mantLo >>> 64 - shift);
-      mantLo <<= shift;
-    } else {
-      if (shift == 128) {
-        mantHi = 0;
-      } else {
-        mantHi = mantLo << shift - 64;
-      }
-      mantLo = 0;
-    }
-
-    Buffers.unpack_To5x32(mantHi, mantLo, buffer);
-    return result; // exp correction = shift value - 1, it's 0 for MIN_NORMAL / 2
-  } // private static long normalizeAndUnpackDivisor(Quadruple divisor, long[] buffer) {
-
-  /** Divides preliminarily normalized mantissa of this instance by the mantissa of the divisor
-   * given as an unpacked value in {@code divisor}.
-   * @param quotientExponent a preliminarily evaluated exponent of the quotient, may get adjusted
-   * @param divisor unpacked divisor (integer part (implicit unity) in divisor[0],
-   *    128 bits of the fractional part in the lower halves of divisor[1] -- divisor[4])
-   * @return (possibly adjusted) exponent of the quotient
-   */
-  private long doDivide(long quotientExponent, final int[] divisor) {
-    final int[] dividend = threadLocalBuffers.get().BUFFER_10x32_A_INT; // Will hold dividend with integer part in buff[1] and mantissa in buff[2] -- buff[5]
-    quotientExponent = unpackMantissaTo(quotientExponent, divisor, dividend);
-    divideBuffers(dividend, divisor, quotientExponent); // proper division
-    return quotientExponent;
-  } // private long doDivide(long quotientExponent, final long[] divisor) {
-
-  /**
-   * Unpacks the mantissa of this instance into {@code dividend}.
-   * If the mantissa of this instance is less than the divisor, multiplies it by 2 and decrements the {@code quotientExponent}
-   * @param quotientExponent a preliminary evaluated exponent of the quotient being computed
-   * @param divisor a buffer (5 longs) containing unpacked divisor,
-   *   integer 1 in divisor[0], 4 x 32 bits of the mantissa in in divisor[1..4]
-   * @param dividend a buffer (10 longs) to unpack the mantissa to,
-   *   integer 1 (or up to 3 in case of doubling) in dividend[1], 4 x 32 bits of the mantissa in in dividend[2..5]
-   * @return (possibly decremented) exponent of the quotient
-   */
-  private long unpackMantissaTo(long quotientExponent, final int[] divisor, final int[] dividend) {
-    // The mantissa of this is normalized, the normalized mantissa of the divisor is in divisorBuff
-    if (compareMantissaWith(divisor) < 0) {
-      unpackDoubledMantissaToBuff_10x32(dividend);
-      quotientExponent--;
-    } else
-      unpackMantissaToBuff_10x32(dividend);
-    return quotientExponent;
-  } // private long unpackMantissaTo(long quotientExponent, final long[] divisor, final long[] dividend) {
-
-  /**
-   * Compares the mantissa of this instance with the unpacked mantissa of another Quadruple value.
-   * Returns
-   * <li>a positive value if the mantissa of this instance is greater,
-   * <li>zero if the mantissas are equal,
-   * <li>a negative value if the mantissa of this instance is less than the mantissa of the other Quadruple.
-   * <br><br>
-   * @param divisor a buffer (5 longs) containing an unpacked value of the mantissa of the other operand,
-   *   integer 1 in divisor[1], 4 x 32 bits of the mantissa in in divisor[1..4]
-   * @return a positive value if the mantissa of this instance is greater, zero if the mantissas are equal,
-   *   or a negative value if the mantissa of this instance is less than the mantissa of the other Quadruple.
-   */
-  private int compareMantissaWith(int[] divisor) {
-    final int cmp = Long.compareUnsigned(mantHi, ((long)divisor[1] << 32) | (divisor[2] & LOWER_32_BITS));
-    return cmp == 0? Long.compareUnsigned(mantLo, ((long)divisor[3] << 32) | (divisor[4] & LOWER_32_BITS)) : cmp;
-  } // private int compareMantissaWith(long[] divisor) {
-
-  /**
-   * Unpacks the mantissa of this instance into the given buffer and multiplies it by 2 (shifts left),
-   * integer part (may be up to 3) in buffer[1], fractional part in buffer[2] -- buffer[5]
-   * @param buffer a buffer to unpack the mantissa, at least 6 longs
-   * <br>Covered
-   */
-  private void unpackDoubledMantissaToBuff_10x32(int[] buffer) { //
-//    Arrays.fill(buffer, 0); // Manual filling a little faster
-    buffer[0] = 0;
-    buffer[1] = (int)(2 + (mantHi >>> 63));
-    buffer[2] = (int)(mantHi >>> 31 & LOWER_32_BITS);
-    buffer[3] = (int)( ((mantHi << 1) + (mantLo >>> 63)) & LOWER_32_BITS);
-    buffer[4] = (int)(mantLo >>> 31 & LOWER_32_BITS);
-    buffer[5] = (int)(mantLo << 1 & LOWER_32_BITS);
-    for (int i = 6; i < 10; i++)
-      buffer[i] = 0;
-  }; // private void unpackDoubledMantissaToBuff_10x32(long[] buffer) { //
-
-  /**
-   * Unpacks the mantissa of this instance into the given buffer,
-   * integer part (implicit unity) in buffer[1], fractional part in lower halves of buffer[2] -- buffer[5]
-   * @param buffer a buffer to unpack the mantissa, at least 6 longs
-   * <br>Covered
-   */
-  private void unpackMantissaToBuff_10x32(int[] buffer) {
-//    Arrays.fill(buffer, 0); // Manual filling a little faster
-    buffer[0] = 0;
-    buffer[1] = 1;
-    buffer[2] = (int)(mantHi >>> 32);
-    buffer[3] = (int)(mantHi & LOWER_32_BITS);
-    buffer[4] = (int)(mantLo >>> 32);
-    buffer[5] = (int)(mantLo & LOWER_32_BITS);
-    for (int i = 6; i < 10; i++)
-      buffer[i] = 0;
-  } // private void unpackMantissaToBuff_10x32(long[] buffer) {
-
-  /**
-   * Divides the dividend given as an unpacked buffer {@code dividendBuff} by the divisor
-   * held in the unpacked form in the {@code divisorBuff} and packs the result
-   * into the fields {@code mantHi, mantLo} of this instance. Rounds the result as needed.
-   * <br>Uses static arrays
-   * <b><i>BUFFER_5x32_B_INT</i></b>
-   * @param dividend a buffer of 10 longs containing unpacked mantissa of the dividend (integer 1 (or up to 3 in case of doubling) in dividend[1],
-   *    the fractional part of the mantissa in the lower halves of dividend[2] -- dividend[5])
-   * @param divisor a buffer of 5 longs containing unpacked mantissa of the divisor (integer part (implicit unity) in divisor[0],
-   *    the fractional part of the mantissa in the lower halves of divisor[1] -- divisor[4])
-   * @param quotientExponent preliminary evaluated exponent of the quotient, may get adjusted
-   * @return (perhaps adjusted) exponent of the quotient
-   * <br>Covered
-   */
-  private void divideBuffers(int[] dividend, int[] divisor, long quotientExponent) {
-    final int[] quotientBuff = threadLocalBuffers.get().BUFFER_5x32_B_INT;  // Will be used to hold unpacked quotient
-
-    final long nextBit = divideArrays(dividend, divisor, quotientBuff);
-
-    packMantissaFromWords_1to4(quotientBuff);   // Pack unpacked quotient into the mantissa fields of this instance
-
-    if (quotientExponent > 0           // Not rounding for subnormals, since the rounding will be done by makeSubnormal()
-        && nextBit  != 0               // if remainder >= (LSB_of_the_quotient * 0.5)
-        && ++mantLo == 0)              // and mantLo was FFFF_FFFF_FFFF_FFFF, now became 0
-      ++mantHi;                        // carry to the higher word
-  } // private void divideBuffers(long[] dividend, long[] divisor, long quotientExponent) {
-
-  /**
-   * Divides an unpacked value held in the 10 ints of the {@code dividend}
-   * by the value held in the 5 ints of the {@code divisor}
-   * and fills 5 ints of the {@code quotient} with the quotient value.
-   * All values are unpacked 129-bit values, containing integer parts
-   * (implicit unities, always 1) in LSB of buff[0] (buff[1] for dividend)
-   * and 128 bits of the fractional part in lower halves of buff[1] -- buff[4] (buff[2] -- buff[5] for dividend).
-   * It uses the principle of the standard long division algorithm, with the difference
-   * that instead of one decimal digit of the quotient at each step, the next 32 bits are calculated.
-   * @param dividend an unpacked value of the mantissa of the dividend (10 x 32 bits: 0, 1, dd1, dd2, dd3, dd4, 0, 0, 0, 0)
-   * @param divisor an unpacked value of the mantissa of the divisor (5 x 32 bits: 1, dr1, dr2, dr3, dr4)
-   * @param quotient a buffer that gets filled with the mantissa of the quotient
-   * @return the next bit of the quotient (half the LSB), to be used for rounding the result
-   * <br>Covered
-   */
-  private static long divideArrays(int[] dividend, int[] divisor, int[] quotient) {
-    final int[] remainder = dividend;            // will contain remainder after each iteration
-//    Arrays.fill(quotient, 0);
-
-    final long divisorHigh = ((long)divisor[0] << 32) | (divisor[1] & LOWER_32_BITS);   // The most significant word of the divisor
-    int offset = 0;                               // the index of the quotient word being computed
-    quotient[offset++] = 1;                       // the integer part aka the implicit unity of the quotient is always 1
-    subtractDivisor(divisor, remainder);          // Subtract divisor multiplied by 1 from the remainder
-
-    // Compute the quotient by portions by 32 bits per iterations
-//    if (!isEmpty(remainder)) {
-      do {
-        final long remainderHigh = ((long)remainder[offset + 1] << 32) | (remainder[offset + 2] & LOWER_32_BITS); // The most significant 64 bits of the remainder
-
-        long quotientWord = (remainder[offset] == 0)?
-            // Wow! They use dynamically allocated BigIntegers for this, with their dynamically allocated MutableBigIntegers and int[] !!!
-            // Long.divideUnsigned(remainderHigh, divisorHigh):
-            divideUnsignedLongs(remainderHigh, divisorHigh):
-            divide65bits(remainder[offset], remainderHigh, divisorHigh);
-
-        if (quotientWord == 0x1_0000_0000L)
-          quotientWord--;
-
-        if (quotientWord != 0) {    // Multiply divisor by quotientWord and subtract the product from the remainder, adjust quotientWord
-//          final int diff = multipyAndSubtract(divisor, quotientWord, offset, remainder);
-//          if (remainder[offset + 1] < 0) {           // The quotiendWord occurred to be too great
-          if (multipyAndSubtract(divisor, quotientWord, offset, remainder) < 0) {
-            quotientWord--;                               // decrease it
-            addDivisorBack(divisor, remainder, offset);   // Add divisor * 1 back
-          }
-        }
-
-        quotient[offset++] = (int)quotientWord;          // The next word of the quotient
-      } while (offset <= 4 /* && !isEmpty(remainder) */ );    // TODO here - не ходить по всему, а проверять только ту часть, которая м.б. != 0
-//    } // (!isEmpty(remainder)) {
-
-    if (greaterThanHalfOfDivisor_3(remainder, divisor, offset))
-      return 1;
-
-    return 0;
-
-  } // private static long divideArrays(long[] dividend, long[] divisor, long[] quotient) {
-
-  /**
-   * Subtracts the divisor from the dividend to obtain the remainder for the first iteration
-   * @param divisor unpacked mantissa of the divisor, 1 + 4 x 32 bits, implicit integer 1 in divisor[0]
-   * @param remainder unpacked mantissa of the dividend, 2 + 8 x 32 bits, implicit integer 1 in divisor[1]
-   */
-  private static void subtractDivisor(int[] divisor, int[] remainder) {
-    long carry = 0;
-    for (int i = 5; i >= 1; i--) {
-      final long difference = (remainder[i] & LOWER_32_BITS) - (divisor[i - 1] & LOWER_32_BITS) + carry;;
-      remainder[i] = (int)difference;
-      carry = difference >> 32;
-    }
-  } // private static void subtractDivisor(long[] divisor, long[] remainder) {
-
-  private static long divideUnsignedLongs(long dividend, long divisor) {
-    final long dividendHi = dividend >>> 16;
-    final long remainder = (dividendHi % divisor << 16) | (dividend & 0xFFFFL);
-    return (dividendHi / divisor << 16) | (remainder / divisor);
-  }
-
-  /**
-   * Divides a dividend, consisting of more than 64 bits (and less than 81 bits),
-   * by the given divisor, that may contain up to 33 bits.
-   * @param dividendHi the most significant 64 bits of the dividend
-   * @param dividendLo the least significant 64 bits of the dividend
-   * @param divisor the divisor
-   * @return the quotient
-   */
-  private static long divide65bits(long dividendHi, long dividendLo, long divisor) {
-    dividendHi = dividendHi << 48 | dividendLo >>> 16;  // 16 bits of dividendHi and 48 bits of dividendLo
-    final long quotientHi = dividendHi / divisor;                  // The most significant 32 bits of the quotient
-    final long remainder = ((dividendHi % divisor) << 16) | (dividendLo & 0xFFFF);
-    final long quotientLo = remainder / divisor;                        // The least significant 16 bits of the quotient
-
-    return quotientHi << 16 | quotientLo;
-  } // private static long divide65bits(long dividendHi, long dividendLo, long divisor) {
-
-
-  /**
-   * Multiplies the divisor by a newly found word of quotient,
-   * taking into account the position of the word in the quotient ({@code offset} is the index
-   * of the given word in the array that contains the quotient being calculated),
-   * and subtracts the product from the remainder, to prepare the remainder for the next iteration
-   * <br>Uses static arrays
-   * <b><i>BUFFER_10x32_B</i></b>
-   * @param divisor unpacked mantissa of the divisor, 1 + 4 x 32 bits, implicit integer 1 in divisor[0]
-   * @param quotientWord a newly found word (32 bits) of the quotient being computed
-   * @param offset the position (index) of the given {@code quotientWord} in the future quotient,
-   *    defines the position of the product, that is subtracted from the remainder, relative to the latter
-   * @param remainder the remainder to subtract the product from
-   */
-  private static int multipyAndSubtract(int[] divisor, long quotientWord, int offset, int[] remainder) {
-    offset += 5;
-    long carry = 0;
-
-    long difference = 0;
-    for (int i = 4; i >= 0; i--) {
-      final long product = quotientWord * (divisor[i] & LOWER_32_BITS) + carry;
-      difference = remainder[offset] - product;
-      remainder[offset--] = (int)difference;
-      carry = product >>> 32;
-      if ( (difference & LOWER_32_BITS) > ( ~(int)product & LOWER_32_BITS) )
-         carry++;
-    }
-    return (int)difference;
-  } // private static void multipyAndSubtract(long[] divisor, long quotientWord, int offset, long[] remainder) {
-
-  /**
-   * Adds the divisor, shifted by offset words, back to remainder, to correct the remainder in case when
-   * preliminarily estimated word of quotient occurred to be too great
-   * @param divisor unpacked mantissa of the divisor, 1 + 4 x 32 bits, implicit integer 1 in divisor[0]
-   * @param remainder unpacked mantissa of the dividend, 2 + 8 x 32 bits, implicit integer 1 in divisor[1]
-   * @param offset
-   */
-  private static void addDivisorBack(int[] divisor, int[] remainder, int offset) {
-    offset += 5;                          // Index in reminder remainder
-    long carry = 0;
-
-    for (int idx = 4; idx >= 0; idx--) {  // Index in the divisor
-      final long sum = (remainder[offset] & LOWER_32_BITS) + (divisor[idx] & LOWER_32_BITS) + carry;
-      remainder[offset--] = (int)sum;
-      carry = sum >>> 32;
-    }
-  } // private static void addDivisorBack(long[] divisor, long[] remainder, int offset) {
-
-
-  private static boolean greaterThanHalfOfDivisor_3(int[] remainder, int[] divisor, int offset) {
-    for (int idx = 0; idx < 4; idx++) {
-//      final int cmp = Integer.compareUnsigned(
-//            (remainder[offset] << 1) + (remainder[++offset] >>> 31),      // Doubled remainder
-//            divisor[idx]                                                              // Greater than divisor
-//          );
-      final int cmp = Integer.compare( // 21.06.14 18:10:02 Экономим на спичках
-          (remainder[offset] << 1) + (remainder[++offset] >>> 31) + Integer.MIN_VALUE,      // Doubled remainder
-          divisor[idx] + Integer.MIN_VALUE                                                             // Greater than divisor
-        );
-      if (cmp > 0)
-        return true;
-      if (cmp < 0)
-        return false;
-    }
-    final int cmp = Integer.compareUnsigned(
-        (remainder[offset] << 1),      // Doubled remainder
-        divisor[4]                                                              // Greater than divisor
-      );
-    return (cmp >= 0);
-  }
-
-  /**
-   * Packs the unpacked value from words 1..4 of the given buffer into the mantissa of this instance
-   * @param buffer the buffer of at least 5 longs, containing an unpacked value of the mantissa
-   * (the integer part (implicit unity) in buffer[0], the 128 bits of fractional part in the lower halves of buffer[1] -- buffer[4]
-   * <br>Covered
-   */
-  private void packMantissaFromWords_1to4(int[] buffer) {
-    mantLo = (buffer[4] & LOWER_32_BITS) | ((long)buffer[3] << 32);
-    mantHi = (buffer[2] & LOWER_32_BITS) | ((long)buffer[1] << 32);
-  } // private void packMantissaFromWords_1to4(long[] buffer) {
 
   protected void ____Used_By_sqrt____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
