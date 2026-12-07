@@ -221,8 +221,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
  ******* Constructors ***************************************************
  ************************************************************************/
 
-  protected void ____Constructors____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
   /**
    * Creates a new instance of {@code Quadruple} with value 0.0
    */
@@ -308,8 +306,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    ******* Special values *************************************************
    ************************************************************************/
 
-  protected void ____Special_values____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
   /**  Returns a new {@code Quadruple} instance with the value of {@code -Infinity}.
    * @return a new {@code Quadruple} instance with the value of NEGATIVE_INFINITY */
   public static Quadruple negativeInfinity() {  return  new Quadruple().assignNegativeInfinity(); }
@@ -359,8 +355,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /* **********************************************************************
    ******* Getters for private fields ****************************************************
    ************************************************************************/
-
-  protected void ____Getters_for_private_fields____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
   /**  Returns the raw (biased) value of the binary exponent of the value
    * i. e. 0x7FFF_FFFF for values falling within the interval of {@code [1.0 .. 2.0)}, 0x8000_0000 for {@code [2.0 .. 4.0)} etc.
@@ -414,8 +408,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /* **********************************************************************
    ******* Assignments ****************************************************
    ************************************************************************/
-
-  protected void ____Assignments____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
   /**
    * Assigns the given value to the instance (copies the values of the private fields of the parameter
@@ -720,8 +712,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    ******* Conversions to other types *************************************
    ************************************************************************/
 
-  protected void ____Conversions____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
   /**
    * Converts the value of this {@code Quadruple} to an {@code int} value in a way
    * similar to standard narrowing conversions (e.g., from {@code double} to {@code int}).
@@ -1006,8 +996,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    ****** Comparisons ******************************************************************
    *********************************************************************************** */
 
-  protected void ____Comparisons____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
   /**
    * Compares the value of this instance with the value of the specified instance.
    * The order is that of {@link Double#compare(double, double)}: {@code -0} is less than {@code +0},
@@ -1226,8 +1214,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /* ***********************************************************************************
    ****** Arithmetics ******************************************************************
    *********************************************************************************** */
-
-  protected void ________Arithmetic_________ () {} // Just to put a visible mark of the section in the outline view of the IDE
 
   /**
    * Adds the value of the given {@code Quadruple} summand to the value of this Quadruple.
@@ -1615,8 +1601,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    ****** Miscellaneous utility methods ************************************************
    *********************************************************************************** */
 
-  protected void ________Miscellaneous_utility_methods_________ () {} // Just to put a visible mark of the section in the outline view of the IDE
-
   /**
    * Changes the sign of this Quadruple.
    * @return the reference to this object, which holds a new value that
@@ -1684,8 +1668,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    ****** Private fields ***************************************************************
    *********************************************************************************** */
 
-  protected void ____Private_fields_____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
   // The fields containing the value of the instance
   /** true for negative values*/
   boolean negative;
@@ -1748,45 +1730,9 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
   private static final Random rand = new Random();
 
-  protected void ____Private_methods___() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  /**********************************************************************************************
-   *** Private methods **************************************************************************
-   **********************************************************************************************/
-
-//  // May be used for debugging, to find a value that provides execution of a certain branch
-//  // The branch under consideration should assign isFound a value greater than 0
-//  private static int ___isFound = 0;
-//  // A_debugging method, comment it out when the work is done
-//  public static boolean ___isFound() { return ___isFound > 0; }
-
-  protected void ____Used_By_ToString___() {} // Just to put a visible mark of the section in the outline view of the IDE
-  /********************************************************************************************
-   *** Used by assign(double v) ***********************************************************
-   *** It's just a marker for a more convenient navigation in IDE *****************************
-   ********************************************************************************************/
-
-  protected void   ____Used_By_Assign_double_v___() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  /********************************************************************************************
-   *** Used by assign(BigDecimal v) ***********************************************************
-   *** It's just a marker for a more convenient navigation in IDE *****************************
-   ********************************************************************************************/
-
-  protected void   ____Used_By_Assign_BigDecimal_v___() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  /********************************************************************************************
-   *** Used by assign(String s) ***************************************************************
-   ********************************************************************************************/
-
-  protected void   ____Used_By_Assign_String_s___() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-
   /********************************************************************************************
    *** Assignments (private) ******************************************************************
    ********************************************************************************************/
-
-  protected void ____Assignments_private____() {} // Just to put a visible mark of the section in the outline view of the IDE
 
   /**
    * Assigns the value of {@code Quadruple.MIN_NORMAL}
@@ -1845,17 +1791,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   } // Quadruple assignZero() {
 
   /**
-   * Assigns the value of -0 to this instance.
-   * @return this instance with the new value (-0)
-   */
-  @SuppressWarnings("unused") // May occur helpful?
-  private Quadruple assignMinusZero() {
-    negative = true;
-    mantHi = mantLo = exponent = 0;
-    return this;
-  } // private Quadruple assignZero() {
-
-  /**
    * Assigns the value of +1 or -1 to this instance,
    * depending on the sign of the previous value of the instance and the {@code changeSign} parameter.
    * @param changeSign if {@code true}, the instance will change its sign, if {@code false}, the sign is not changed.
@@ -1880,31 +1815,5 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     mantHi = 0; mantLo = 0;
     return this;
   } // Quadruple assignInfinity(boolean changeSign) {
-
-  /********************************************************************************************
-   *** Used_by_conversions ********************************************************************
-   ********************************************************************************************/
-
-  protected void ____Used_by_conversions____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  /********************************************************************************************
-   *** Used_by_arithmetic *********************************************************************
-   ********************************************************************************************/
-
-  protected void ____Used_by_arithmetic____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  protected void ____Used_By_division____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-
-
-  protected void ____Used_By_sqrt____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  @SuppressWarnings("unused")
-  private static void dummy() { // Just to prevent removing static import of 'say' from imports
-    // 20.10.02 13:18:53 TO DO The imports used for debugging, to be removed after it's finished
-//    say(AuxMethods.hexStr(BUFFER_6x32_A));
-//    say(hexStr_u(BUFFER_6x32_A));
-//    say(hexStr_(BUFFER_6x32_A));
-  } // private static void dummy() { // Just to prevent removing static import of 'say' from imports
 
 }

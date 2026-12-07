@@ -395,21 +395,6 @@ final class StringParser {
   } // private static void findMant2(int exp10, long exp2, long[] mantissa) {
 
   /**
-   * 20.10.02 13:16:54 Was used for debugging
-   * @param indent
-   * @param exp2
-   * @param product
-   */
-  @SuppressWarnings("unused")
-  private static void logExpAndMant(boolean indent, long exp2, long[] product) {
-//      final String prefix = indent? "\t\t\t\t\t\t" : "";
-//      log_(prefix + "exp2:\t" + hexStr((int)exp2));
-//      log("\tmant:\t" + hexStr((int)product[5]) + "\t = \t" + (int)product[5]);
-//      say_("exp2:\t" + hexStr((int)exp2));
-//      say("\tmant:\t" + hexStr((int)product[5]) + "\t = \t" + (int)product[5]);
-  }
-
-  /**
    * Multiplies unpacked 192-bit value by a packed 192-bit factor
    * <br>uses static arrays
    * <b><i>BUFFER_6x32_B</i></b>

@@ -47,7 +47,8 @@ For more details, see the
 [Quadruple class documentation](https://m-vokhm.github.io/Quadruple/src/main/javadoc/index.html)
 
 #### Getting Quadruple
-The library is a single class without dependencies; it requires Java 17 or later.
+The library has no dependencies; its whole API is the class `Quadruple`
+(package `com.mvohm.quadruple`). It requires Java 17 or later.
 The jar files (the library, its sources and its documentation) of each version
 can be downloaded from the [Releases](https://github.com/m-vokhm/Quadruple/releases) page.
 Alternatively, you can build it from the sources with Maven:

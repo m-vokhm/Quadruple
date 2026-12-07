@@ -3,6 +3,16 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.2.2 (unreleased)
+
+Internal refactoring: no changes in the behavior, the results or the speed.
+The implementation has been moved from `Quadruple` into package-private classes of the same package
+(arithmetic, square root, conversions, `toString()` and string parsing); `Quadruple` keeps the public API
+and the serialized form.
+
+- Removed the empty `protected` methods that served as section markers in the source code
+  (e.g. `____Constructors____()`); they did nothing and were not documented, but were visible to subclasses.
+
 ## 1.2.1 (2026-11)
 
 A bug-fix release: no changes in the API or in the syntax of strings.
