@@ -1748,37 +1748,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
   private static final Random rand = new Random();
 
-
-  // Version with thread local
-  static final ThreadLocal<ThreadLocalBuffers> threadLocalBuffers = ThreadLocal.withInitial(ThreadLocalBuffers::new);
-
-  static class ThreadLocalBuffers {
-    final long[]  BUFFER_4x32_A       = new long[4];
-
-    final long[]  BUFFER_4x64_A       = new long[4];
-    final long[]  BUFFER_4x64_B       = new long[4];
-
-    final long[]  BUFFER_3x64_A       = new long[3];
-    final long[]  BUFFER_3x64_B       = new long[3];
-    final long[]  BUFFER_3x64_C       = new long[3];
-    final long[]  BUFFER_3x64_D       = new long[3];
-
-    final long[]  BUFFER_5x32_A       = new long[5];
-    final int[]   BUFFER_5x32_A_INT   = new int[5];
-    final long[]  BUFFER_5x32_B       = new long[5];
-    final int[]   BUFFER_5x32_B_INT   = new int[5];
-
-    final long[]  BUFFER_6x32_A       = new long[6];
-    final long[]  BUFFER_6x32_B       = new long[6];
-    final long[]  BUFFER_6x32_C       = new long[6];
-
-    final long[]  BUFFER_10x32_A      = new long[10];
-    final int[]   BUFFER_10x32_A_INT  = new int[10];
-
-    final long[]  BUFFER_12x32        = new long[12];
-  }
-
-
   protected void ____Private_methods___() {} // Just to put a visible mark of the section in the outline view of the IDE
 
   /**********************************************************************************************

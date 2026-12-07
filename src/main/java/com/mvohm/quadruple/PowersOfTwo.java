@@ -22,7 +22,7 @@ import static com.mvohm.quadruple.Buffers.correctPossibleUnderflow;
 import static com.mvohm.quadruple.Buffers.multPacked3x64_simply;
 import static com.mvohm.quadruple.Buffers.pack_12x32_to_3x64;
 
-import com.mvohm.quadruple.Quadruple.ThreadLocalBuffers;
+import com.mvohm.quadruple.Buffers.ThreadLocalBuffers;
 
 /**
  * Powers of two in the quasidecimal form, used by {@code toString()} and by parsing strings.
@@ -284,7 +284,7 @@ final class PowersOfTwo {
    * @return BUFFER_4x64_B
    */
   private static long[] multPacked3x64_AndAdjustExponent(long[] factor1, long[] factor2) {
-    final ThreadLocalBuffers buffers = Quadruple.threadLocalBuffers.get();
+    final ThreadLocalBuffers buffers = Buffers.threadLocalBuffers.get();
     final long[] buff12x32  = buffers.BUFFER_12x32;
     multPacked3x64_simply(factor1, factor2 );
     final int expCorr = correctPossibleUnderflow(buff12x32);

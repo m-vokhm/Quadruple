@@ -236,7 +236,7 @@ final class StringParser {
    * @param parts contains parts of the parsed number -- integer and fractional parts of the decimal mantissa, exponent, and sign.
    */
   private void buildQuadruple(NumberParts parts) {
-    final long[] buff6x32c = Quadruple.threadLocalBuffers.get().BUFFER_6x32_C; // BUFFER_6x32_A;
+    final long[] buff6x32c = Buffers.threadLocalBuffers.get().BUFFER_6x32_C;   // BUFFER_6x32_A;
 
     owner.negative = parts.negative;
     long exp10 = parts.exp10;                         // Explicitely expressed exponent
@@ -359,7 +359,7 @@ final class StringParser {
    */
   private void findBinaryMantissa(int exp10, long exp2, long[] mantissa) {
     final long[] powerOf2 = PowersOfTwo.powerOfTwo(-exp2); // pow(2, -exp2): division by 2^exp2 is multiplication by 2^(-exp2) actually
-    long[] product = Quadruple.threadLocalBuffers.get().BUFFER_12x32; // use it for the product (M * 10^E / 2^e)
+    long[] product = Buffers.threadLocalBuffers.get().BUFFER_12x32;   // use it for the product (M * 10^E / 2^e)
     product = multUnpacked6x32bydPacked(mantissa, powerOf2, product); // product in buff_12x32
     Buffers.multBuffBy10(product);          // "Quasidecimals" are numbers divided by 10
 
@@ -419,7 +419,7 @@ final class StringParser {
    * @return an unpacked (with 32 bits used only) value of 384 bits of the product put in the {@code product}
    */
   private static long[] multUnpacked6x32bydPacked(long[] factor1, long[] factor2, long[] product) {
-    final long[] buff6x32 = Quadruple.threadLocalBuffers.get().BUFFER_6x32_B;
+    final long[] buff6x32 = Buffers.threadLocalBuffers.get().BUFFER_6x32_B;
 
     Arrays.fill(product, 0);
     Buffers.unpack_3x64_to_6x32(factor2, buff6x32); // It's the powerOf2, with exponent in 0'th word

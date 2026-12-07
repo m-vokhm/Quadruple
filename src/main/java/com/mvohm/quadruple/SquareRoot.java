@@ -29,7 +29,7 @@ import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
 import java.math.BigInteger;
 import java.util.Arrays;
 
-import com.mvohm.quadruple.Quadruple.ThreadLocalBuffers;
+import com.mvohm.quadruple.Buffers.ThreadLocalBuffers;
 
 /**
  * Implementation of the square root.
@@ -135,7 +135,7 @@ final class SquareRoot {
  */
   private static long sqrtMant(Quadruple q) {
 
-    final ThreadLocalBuffers buffwers = Quadruple.threadLocalBuffers.get();
+    final ThreadLocalBuffers buffwers = Buffers.threadLocalBuffers.get();
     final long[] remainder = buffwers.BUFFER_3x64_A;       // aliases for static buffers
     final long[] rootX2    = buffwers.BUFFER_3x64_B; Arrays.fill(rootX2, 0);  // Doubled root with explicit higher unity
     final long[] root      = buffwers.BUFFER_3x64_C; Arrays.fill(root, 0);
@@ -248,7 +248,7 @@ final class SquareRoot {
    * @return the position of the next to be found
    */
   private static int computeNextDigit(final long[] remainder, final long[] rootX2, final long[] root, int bitNumber) {
-    final long[] aux       = Quadruple.threadLocalBuffers.get().BUFFER_3x64_D; // Auxiliary variable to be subtracted from the remainder at each step, == (2r + d) * d
+    final long[] aux       = Buffers.threadLocalBuffers.get().BUFFER_3x64_D;   // Auxiliary variable to be subtracted from the remainder at each step, == (2r + d) * d
     final long digit = findNextDigit(rootX2, remainder, aux, bitNumber); // digit = findDigit(); aux = 2 * r + d^2 * scale) * digit
     addDigit(root, digit, bitNumber);                 // root += digit >>> (128 - bitNumber);
 
@@ -416,7 +416,7 @@ final class SquareRoot {
    * @return 192 bits of the fractional part of the product
    */
   private static long[] multBySqrt2(long mantHi, long mantLo, long thirdWord) {
-    final long[] buff4x64 = Quadruple.threadLocalBuffers.get().BUFFER_4x64_A;
+    final long[] buff4x64 = Buffers.threadLocalBuffers.get().BUFFER_4x64_A;
 
     buff4x64[0] = 0;
     buff4x64[1] = mantHi >>> 1 | HIGH_BIT;                     // to take implied unities into account:

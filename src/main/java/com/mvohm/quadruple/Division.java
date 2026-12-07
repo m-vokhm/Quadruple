@@ -90,7 +90,7 @@ final class Division {
       return q;
 
     boolean needToDivide = true;
-    final int[] divisorBuff = Quadruple.threadLocalBuffers.get().BUFFER_5x32_A_INT;
+    final int[] divisorBuff = Buffers.threadLocalBuffers.get().BUFFER_5x32_A_INT;
     if (q.exponent != 0 & divisor.exponent != 0) {  // both are normal
       if (q.mantHi == divisor.mantHi && q.mantLo == divisor.mantLo) { // Mantissas are equal, result. mantissa = 1
         q.mantHi = q.mantLo = 0;                    // will return 2 ^ (exp1 - exp2)
@@ -184,7 +184,7 @@ final class Division {
    * @return (possibly adjusted) exponent of the quotient
    */
   private static long doDivide(Quadruple q, long quotientExponent, final int[] divisor) {
-    final int[] dividend = Quadruple.threadLocalBuffers.get().BUFFER_10x32_A_INT; // Will hold dividend with integer part in buff[1] and mantissa in buff[2] -- buff[5]
+    final int[] dividend = Buffers.threadLocalBuffers.get().BUFFER_10x32_A_INT;   // Will hold dividend with integer part in buff[1] and mantissa in buff[2] -- buff[5]
     quotientExponent = unpackMantissaTo(q, quotientExponent, divisor, dividend);
     divideBuffers(q, dividend, divisor, quotientExponent); // proper division
     return quotientExponent;
@@ -283,7 +283,7 @@ final class Division {
    * <br>Covered
    */
   private static void divideBuffers(Quadruple q, int[] dividend, int[] divisor, long quotientExponent) {
-    final int[] quotientBuff = Quadruple.threadLocalBuffers.get().BUFFER_5x32_B_INT; // Will be used to hold unpacked quotient
+    final int[] quotientBuff = Buffers.threadLocalBuffers.get().BUFFER_5x32_B_INT;   // Will be used to hold unpacked quotient
 
     final long nextBit = divideArrays(dividend, divisor, quotientBuff);
 

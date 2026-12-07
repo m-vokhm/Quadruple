@@ -30,7 +30,7 @@ import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
 
 import java.util.Arrays;
 
-import com.mvohm.quadruple.Quadruple.ThreadLocalBuffers;
+import com.mvohm.quadruple.Buffers.ThreadLocalBuffers;
 
 /**
  * Implementation of {@code toString()} and {@code toHexString()}.
@@ -72,7 +72,7 @@ final class Formatter {
     // (in other words, it ranges from 1/10 * 2^192 to 9.999... * 2^192)
     // The result is in the same form, that allows for easy conversion into a string of decimal digits.
 
-    long[] mant10 = Quadruple.threadLocalBuffers.get().BUFFER_4x64_A;
+    long[] mant10 = Buffers.threadLocalBuffers.get().BUFFER_4x64_A;
 
     if (q.exponent == 0) {          // Subnormal, multiply by (2^-2147483646 / 10^-646456993)
       mant10 = multMantByMinNormal(q, mant10); // special multiplication by MIN_NORMAL == 2^-2147483646
@@ -100,7 +100,7 @@ final class Formatter {
    * @return product_4x64, filled with the product in a form of a 192-bit quasidecimal value
    */
   private static long[] multMantByMinNormal(Quadruple q,  long[] product_4x64) {
-    final ThreadLocalBuffers buffers = Quadruple.threadLocalBuffers.get();
+    final ThreadLocalBuffers buffers = Buffers.threadLocalBuffers.get();
     final long[] factor_6x32 = buffers.BUFFER_6x32_A;
     unpack_3x64_to_6x32(PowersOfTwo.MIN_NORMAL_QUASIDEC, factor_6x32);
     final long decimalExpOfPow2 = PowersOfTwo.MIN_NORMAL_QUASIDEC[0];
@@ -120,7 +120,7 @@ final class Formatter {
    * @return product_4x64, filled with the product in a form of a 192-bit quasidecimal value
    */
   private static long[] multMantByPowerOfTwo(Quadruple q, long[] pow2,  long[] product_4x64) {
-    final ThreadLocalBuffers buffers = Quadruple.threadLocalBuffers.get();
+    final ThreadLocalBuffers buffers = Buffers.threadLocalBuffers.get();
     final long[] factor_6x32 = buffers.BUFFER_6x32_A;
     unpack_3x64_to_6x32(pow2, factor_6x32);
     final long decimalExpOfPow2 = pow2[0];
@@ -152,7 +152,7 @@ final class Formatter {
    */
   private static long[] multMantBy192bits(Quadruple q, long[] factor_6x32,  final long decimalExpOfPow2,
                                          long[] product_4x64, long[] buffer_10x32) {
-    final long[] buff4x32 = Quadruple.threadLocalBuffers.get().BUFFER_4x32_A;
+    final long[] buff4x32 = Buffers.threadLocalBuffers.get().BUFFER_4x32_A;
     unpackQuadToBuff(q, buff4x32);
 
     // multiply 6 x 32 bits by 4 x 32 bits
@@ -234,7 +234,7 @@ final class Formatter {
    * @return
    */
   private static StringBuilder decimalMantToString(long[] qdNumber, int strLen) {
-    final long[] multBuffer = Quadruple.threadLocalBuffers.get().BUFFER_6x32_A; // BUFFER_6x32_A;
+    final long[] multBuffer = Buffers.threadLocalBuffers.get().BUFFER_6x32_A;   // BUFFER_6x32_A;
     final StringBuilder sb = convertMantToString(qdNumber, multBuffer, strLen);
 
     if ((multBuffer[0] & 0x8000_0000L) != 0)  // if the remainder > 5e-40, round up

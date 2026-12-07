@@ -29,7 +29,7 @@ import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
 
 import java.util.Arrays;
 
-import com.mvohm.quadruple.Quadruple.ThreadLocalBuffers;
+import com.mvohm.quadruple.Buffers.ThreadLocalBuffers;
 
 /**
  * Implementation of multiplication.
@@ -75,7 +75,7 @@ final class Multiplication {
    * @param factor the factor to multiply {@code q} by
    */
   private static Quadruple multUnsigned(Quadruple q, Quadruple factor) {
-    final ThreadLocalBuffers buffers = Quadruple.threadLocalBuffers.get();
+    final ThreadLocalBuffers buffers = Buffers.threadLocalBuffers.get();
 
     // will use these buffers to hold unpacked mantissas of the factors (5 longs each, 4 x 32 bits + higher (implicit) unity)
     final long[] factor1 = buffers.BUFFER_5x32_A;

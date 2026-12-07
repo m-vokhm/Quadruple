@@ -22,14 +22,42 @@ import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
 
 import java.util.Arrays;
 
-import com.mvohm.quadruple.Quadruple.ThreadLocalBuffers;
-
 /**
- * Operations on arrays holding unpacked mantissas that are common to several operations.
+ * Operations on arrays holding unpacked mantissas that are common to several operations,
+ * and the thread-local buffers used by them.
  */
 final class Buffers {
 
   private Buffers() {}
+
+  // Version with thread local
+  static final ThreadLocal<ThreadLocalBuffers> threadLocalBuffers = ThreadLocal.withInitial(ThreadLocalBuffers::new);
+
+  static class ThreadLocalBuffers {
+    final long[]  BUFFER_4x32_A       = new long[4];
+
+    final long[]  BUFFER_4x64_A       = new long[4];
+    final long[]  BUFFER_4x64_B       = new long[4];
+
+    final long[]  BUFFER_3x64_A       = new long[3];
+    final long[]  BUFFER_3x64_B       = new long[3];
+    final long[]  BUFFER_3x64_C       = new long[3];
+    final long[]  BUFFER_3x64_D       = new long[3];
+
+    final long[]  BUFFER_5x32_A       = new long[5];
+    final int[]   BUFFER_5x32_A_INT   = new int[5];
+    final long[]  BUFFER_5x32_B       = new long[5];
+    final int[]   BUFFER_5x32_B_INT   = new int[5];
+
+    final long[]  BUFFER_6x32_A       = new long[6];
+    final long[]  BUFFER_6x32_B       = new long[6];
+    final long[]  BUFFER_6x32_C       = new long[6];
+
+    final long[]  BUFFER_10x32_A      = new long[10];
+    final int[]   BUFFER_10x32_A_INT  = new int[10];
+
+    final long[]  BUFFER_12x32        = new long[12];
+  }
 
   /**
    * Unpacks the value of the two longs, containing 128 bits of a fractional
@@ -104,7 +132,7 @@ final class Buffers {
    * @return BUFF_12x32 filled with the product of mantissas
    */
   static long[] multPacked3x64_simply(long[] factor1, long[] factor2) {
-    final ThreadLocalBuffers buffers = Quadruple.threadLocalBuffers.get();
+    final ThreadLocalBuffers buffers = threadLocalBuffers.get();
     final long[] buff12x32 = buffers.BUFFER_12x32;
     final long[] buff6x32a = buffers.BUFFER_6x32_A;
     final long[] buff6x32b = buffers.BUFFER_6x32_B;
