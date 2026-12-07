@@ -32,7 +32,7 @@ import static com.mvohm.quadruple.Quadruple.MIN_VALUE;
 import static com.mvohm.quadruple.Quadruple.NEGATIVE_INFINITY;
 import static com.mvohm.quadruple.Quadruple.NaN;
 import static com.mvohm.quadruple.Quadruple.POSITIVE_INFINITY;
-import static com.mvohm.quadruple.Quadruple.log2;
+import static com.mvohm.quadruple.Conversions.log2;
 
 import java.util.Arrays;
 import java.util.HashMap;

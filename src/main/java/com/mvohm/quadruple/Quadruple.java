@@ -19,7 +19,6 @@
 package com.mvohm.quadruple;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.Random;
 
@@ -453,7 +452,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
     mantLo = 0;                                         // it will be 0 in any case
     if ((dobleAsLong & DOUBLE_EXP_MASK) == 0)           // Special case: subnormal
-      return makeQuadOfSubnormDoubleAsLong(dobleAsLong);
+      return Conversions.makeQuadOfSubnormDoubleAsLong(this, dobleAsLong);
 
     if ((dobleAsLong & DOUBLE_EXP_MASK) == DOUBLE_EXP_MASK) { // Special case: NaN or Infinity
       exponent = EXPONENT_OF_INFINITY;
@@ -565,43 +564,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * @return this instance with the newly assigned value
    */
   public Quadruple assign(BigDecimal value) {
-
-    if (value.signum() == 0) return assignZero();
-    negative = value.signum() < 0;
-    if ((long)value.precision() - value.scale() - 1 > MAX_EXP10)  // The exponent of the leading digit (may not fit in int):
-      return assignInfinity(false);                     // the value >= 1e646456994 > MAX_VALUE
-
-    value = value.stripTrailingZeros();                 // Eliminates extra work and thus speeds up in some cases
-    if (negative) value = value.negate();
-
-    long exp2 = findBinaryExponent(value);              // Binary exponent, unbiased, = floor(log2(value))
-    if (!inAcceptableRange(exp2))                       // May the value fit in the range?
-      return assignBoundaryValue(exp2);                 // no, return 0 or Infinity
-
-    final boolean expNegative = exp2 < 0;
-    exp2 = Math.abs(exp2);
-
-    BigDecimal mant2 = findBinaryMantissa(value, exp2, expNegative);  // Binary mantissa as BigDecimal
-
-    if (mant2.compareTo(BigDecimal.ONE) < 0) {          // Correct possible logarithm inaccuracy
-      mant2 = mant2.multiply(BD_TWO);
-      exp2 += expNegative? 1 : -1;
-    } else if (mant2.compareTo(BD_TWO) >= 0) {
-      mant2 = mant2.divide(BD_TWO);
-      exp2 += expNegative? -1 : 1;
-    }
-
-    exp2 = assigndMantValue(mant2, exp2, expNegative);  // assigns the mantissa to mantHi, mantLo. May round up and correct exp2
-    exp2 = (expNegative? -exp2 : exp2) + EXPONENT_BIAS; // Make it biased
-
-    if (exp2 <= 0)                                      // subnormal
-      exp2 = MantissaOps.makeSubnormal(this, exp2);
-    exponent = (int)exp2;
-
-    if (exponent == EXPONENT_OF_INFINITY)                            // if after rounding up, it has grown up to Infinity
-      mantHi = mantLo = 0;
-
-    return this;
+    return Conversions.assign(this, value);
   } // public Quadruple assign(BigDecimal value) {
 
   /**
@@ -700,47 +663,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * @throws IllegalArgumentException if the length of the input array is not 2
    */
   public Quadruple assignIeee754(long[] value) throws IllegalArgumentException {
-    if (value.length != 2)
-      throw new IllegalArgumentException("the length of the input array must be 2, not " + value.length);
-
-    negative = value[0] < 0;
-    final int ieeeExponent = (int)((value[0] & IEEE754_EXPONENT_MASK) >>> 48);
-
-    if (ieeeExponent == LOWER_15_BITS) {                                  // NaN or Infinity
-      if (((value[0] & LOWER_48_BITS) | value[1]) != 0)                   // Significand is not 0: NaN
-        return assignNaN();
-      return assignInfinity(false);
-    }
-
-    if (ieeeExponent == 0) {                        // 0 or subnormal
-      if (((value[0] & LOWER_48_BITS) | value[1]) == 0)                   // Significand is 0: 0 or -0
-        return assignZero(false);
-    }
-
-    mantHi = value[0] & LOWER_48_BITS; mantLo = value[1];
-    final int expDiff = EXPONENT_BIAS - IEEE754_EXPONENT_BIAS;
-    if (ieeeExponent == 0) {                                              // Subnormal
-      int shift = Long.numberOfLeadingZeros(mantHi) + 1;
-      if (shift < 64) {                                                   // There are significant bits in the high word
-        mantHi = mantHi << shift | mantLo >>> (64 - shift);
-        mantLo <<= shift;
-        exponent = expDiff + 17 - shift;
-      } else if (shift == 64) {
-        mantHi = mantLo;
-        mantLo = 0;
-        exponent = expDiff  + 17 - shift;
-      } else {
-        shift = Long.numberOfLeadingZeros(mantLo) + 1;
-        mantHi = shift == 64? 0: mantLo << shift;                         // shift == 64 means it's smallest subnormal
-        mantLo = 0;
-        exponent = expDiff  + 17 - shift - 64;
-      }
-    } else {                                                              // normal
-      mantHi = mantHi << 16 | mantLo >>> (48);
-      mantLo <<= 16;
-      exponent = ieeeExponent + expDiff;
-    }
-    return this;
+    return Conversions.assignIeee754(this, value);
   }
 
   /**
@@ -758,7 +681,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     if (value.length != 16)
       throw new IllegalArgumentException("the length of the input array must be 16, not " + value.length);
 
-    return assignIeee754(mergeBytesToLongs(value));
+    return assignIeee754(Conversions.mergeBytesToLongs(value));
   }
 
 
@@ -949,21 +872,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * (i.e. it is {@code Infinity}, {@code -Infinity},  or {@code NaN})
    */
   public BigDecimal bigDecimalValue() throws NumberFormatException {
-    checkNaNInfinity();                                 // Throws exception if the value is not convertible
-    if (isZero()) return BigDecimal.ZERO;
-
-    BigDecimal result = buildBDMantissa();              // binary mantissa (in range 1.0 - 1.999..)
-
-    final int exponent = unbiasedExponent();            // Binary exponent in normal (unbiased) form
-    final boolean expNegative = exponent < 0;
-    final BigDecimal powerOf2 = twoRaisedTo(Math.abs(exponent));  // 2^|exp2|
-
-    // Limit precision with some reasonable value, say, 45 digits after the point
-    if (expNegative)   result = result.divide(powerOf2, MC_100_HALF_EVEN);     // mantissa * 2^|exp2|
-    else               result = result.multiply(powerOf2, MC_100_HALF_EVEN);  // mantissa / 2^|exp2|
-
-    result = result.stripTrailingZeros();
-    return negative? result.negate() : result;
+    return Conversions.bigDecimalValue(this);
   } // public BigDecimal bigDecimalValue() throws NumberFormatException {
 
   /**
@@ -1060,29 +969,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * value nearest to the value of this instance.
    */
   public long[] toIeee754Longs() {
-    final long[] result = new long[2];
-    if (exponent == EXPONENT_OF_INFINITY) {         // NaN or Infinity;
-      result[0] = (mantHi != 0 || mantLo != 0 )? IEEE754_NAN_LEAD :
-                                            negative ?
-                                                IEEE754_MINUS_INFINITY_LEAD :
-                                                IEEE754_INFINITY_LEAD;
-      return result;
-    }
-
-    final int unbiasedExponent = unbiasedExponent();
-    if (unbiasedExponent > IEEE754_MAX_EXPONENT) {
-      result[0] = negative ?  IEEE754_MINUS_INFINITY_LEAD :
-                              IEEE754_INFINITY_LEAD;
-      return result;
-    } else if (unbiasedExponent < IEEE754_MIN_EXPONENT - 1) {  // less than a half of the min subnormal: 0
-      if (negative)
-        result[0] = IEEE754_MINUS_ZERO_LEAD;
-      return result;
-    } else if (unbiasedExponent >= IEEE754_MIN_NORMAL_EXPONENT) {
-      return makeNormal_IEEELongs(result);
-    } else {
-      return makeSubnormal_IEEELongs(result);
-    }
+    return Conversions.toIeee754Longs(this);
   }
 
   /**
@@ -1111,7 +998,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * in the big-endian order.
    */
   public byte[] toIeee754Bytes() {
-    return splitToBytes(toIeee754Longs());
+    return Conversions.splitToBytes(toIeee754Longs());
   }
 
 
@@ -1814,12 +1701,8 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /** Just for convenience: 0x8000_0000_0000_0000L; */
   static final long BIT_63            = HIGH_BIT;
 
-  /** Just for convenience: 0x0000_0000_0000_7FFFL */
-  private static final long LOWER_15_BITS     = 0x0000_0000_0000_7FFFL;
   /** Just for convenience: 0x0000_0000_FFFF_FFFFL */
   static final long LOWER_32_BITS     = 0x0000_0000_FFFF_FFFFL;
-  /** Just for convenience: 0x0000_FFFF_FFFF_FFFFL */
-  private static final long LOWER_48_BITS     = 0x0000_FFFF_FFFF_FFFFL;
   /** Just for convenience: 0xFFFF_FFFF_0000_0000L; */
   static final long HIGHER_32_BITS    = 0xFFFF_FFFF_0000_0000L;
   /** Inner structure of double: where it holds its sign */
@@ -1830,7 +1713,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   private static final long DOUBLE_MANT_MASK  = 0x000f_ffff_ffff_ffffL;
 
   /** double's exponent value corresponding to 2^0 = 1, shifted to lower bits */
-  private static final int EXP_0D             = 0x0000_03FF;
+  static final int EXP_0D             = 0x0000_03FF;
   private static final int EXP_0F             = 0x0000_007F;      // the exponent bias of float
   private static final long FLOAT_IMPLIED_MSB = 0x0080_0000L;
   private static final int FLOAT_EXP_MASK     = 0x7F80_0000;
@@ -1846,48 +1729,8 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   /** Min value of the decimal exponent, corresponds to EXPONENT_OF_MIN_NORMAL */
   static final int  MIN_EXP10                     = -646457032;      // corresponds
 
-  private static final int  IEEE754_EXPONENT_BIAS         = 16383; // 0x3FFF;
-  private static final int  IEEE754_MAX_EXPONENT          = IEEE754_EXPONENT_BIAS;
-  private static final int  IEEE754_MIN_NORMAL_EXPONENT   = -16382; // 0xFFFF_C002
-  private static final int  IEEE754_MIN_EXPONENT          = IEEE754_MIN_NORMAL_EXPONENT - 112; //
-
-  private static final long IEEE754_MINUS_ZERO_LEAD       = 0x8000_0000_0000_0000L;
-  private static final long IEEE754_NAN_LEAD              = 0x7FFF_8000_0000_0000L;
-  private static final long IEEE754_MINUS_INFINITY_LEAD   = 0xFFFF_0000_0000_0000L;
-  private static final long IEEE754_INFINITY_LEAD         = 0x7FFF_0000_0000_0000L;
-  private static final long IEEE754_EXPONENT_MASK         = 0x7FFF_0000_0000_0000L;
-
   /** Approximate value of log<sub>2</sub>(10) */
   static final double LOG2_10                     = Math.log(10) / Math.log(2);
-  /** Approximate value of log<sub>2</sub>(e) */
-  private static final double LOG2_E                      = 1/Math.log(2.0);
-
-  /* */
-  private static final MathContext MC_120_HALF_EVEN       = new MathContext(120, RoundingMode.HALF_EVEN);
-  /** = new MathContext(100, RoundingMode.HALF_EVEN) */
-  private static final MathContext MC_100_HALF_EVEN       = new MathContext(100, RoundingMode.HALF_EVEN);
-
-  private static final MathContext MC_40_HALF_EVEN        = new MathContext(40, RoundingMode.HALF_EVEN);
-
-  /* */
-  private static final MathContext MC_20_HALF_EVEN        = new MathContext(20, RoundingMode.HALF_EVEN);
-
-  /** BigDecimal value of 0.5 */
-  private static final BigDecimal HALF_OF_ONE             = new BigDecimal("0.5");
-
-  /** BigDecimal value of 2 */
-  private static final BigDecimal BD_TWO                  = new BigDecimal("2");
-
-  /** Exact BigDecimal value of 2^63 */
-  private static final BigDecimal TWO_RAISED_TO_63        = new BigDecimal( "9223372036854775808"); // 2^63
-
-  /** Exact BigDecimal value of 2^64 */
-  private static final BigDecimal TWO_RAISED_TO_64        = new BigDecimal("18446744073709551616"); // 2^64
-
-  /** 2^100_000_000 */
-  private static final BigDecimal TWO_RAISED_TO_1E8 = // 2^100_000_000 == BD_TWO.pow(100_000_000, new MathContext(80, RoundingMode.HALF_EVEN)) ==
-  //  new BigDecimal("3.6846659369804587632090923909842219150699658122675497084939429616965837768179883E+30102999");
-      new BigDecimal("3.6846659369804587632090923909842219150699658122675497084939429616965837768179882661472291330278812763136896778414689207236912875516200052340E+30102999");
 
   /** Minimum possible positive value, 6.672829482607474308148353774991346115977e-646457032 */
   static final Quadruple MIN_VALUE    = new Quadruple().assignMinValue();
@@ -1956,155 +1799,12 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
   protected void   ____Used_By_Assign_double_v___() {} // Just to put a visible mark of the section in the outline view of the IDE
 
-  /** Gets a subnormal double value as long (as {@code Double#doubleToLongBits(double)} returns,
-   * but without sign bit) and sets the {@code exponent and mantHi} fields of this instance of {@code Quadruple} so that
-   * the resulting value is equal to the original double value. {@code mantLo} field is expected to be cleared already.
-   * @param  doubleAsLong the original subnormal double value as long, with cleared sign bit
-   * @return this instance, with exponent and mantHi set appropriately
-   */
-  private Quadruple makeQuadOfSubnormDoubleAsLong(long doubleAsLong) {
-    final int numOfZeros = Long.numberOfLeadingZeros(doubleAsLong); // sign is cleared, exponent is 0 -- so it's the number of zeros to the left of the most significant bit
-    exponent = EXPONENT_BIAS - EXP_0D - (numOfZeros - 12);           // bias - position of MSB relative to implied high bit in normal double
-    mantHi = numOfZeros < 63?                                     // msb to the normal position (to the left from the highest bit);
-        doubleAsLong << numOfZeros + 1 :                          // for Double.MIN_VALUE (numOfZeros == 63) d << 64 would do nothing,
-        0;                                                        // and its mantissa is 0 (only the implicit unity)
-    return this;
-  } // private Quadruple makeQuadOfSubnormDoubleAsLong(long doubleAsLong) {
-
   /********************************************************************************************
    *** Used by assign(BigDecimal v) ***********************************************************
    *** It's just a marker for a more convenient navigation in IDE *****************************
    ********************************************************************************************/
 
   protected void   ____Used_By_Assign_BigDecimal_v___() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  /**
-   * Calculates a value of the unbiased binary exponent of the given value ({@code floor(log2(value))})
-   * and returns it as a {@code long}. Due to rounding errors, the result may differ from the true exponent value
-   * by +/-1.
-   * @param value the value whose exponent we need to find
-   * @return unbiased binary exponent of the given value
-   */
-  private static long findBinaryExponent(BigDecimal value) {
-    final int exp10 = value.precision() - value.scale() - 1;             // floor(log10(value))
-    final double mant10d = value.divide( raise10toPower(exp10), MC_20_HALF_EVEN).doubleValue(); // Decimal mantissa, in range [1.0, 10.0)
-    return (long) Math.floor( exp10 * LOG2_10 + log2(mant10d) );   // Binary exponent = floor(log2(value))
-  } // private static long findBinaryExponent(BigDecimal value) {
-
-  /**
-   * Raises {@code BigDecimal} value of {@code 10.0} to power exp10
-   * @param exp10 the power to raise to
-   * @return {@code BigDecimal} value of 10.0<sup>exp10}</sup>
-   */
-  private static BigDecimal raise10toPower(int exp10) {
-    return BigDecimal.ONE.scaleByPowerOfTen(exp10);
-  } // private static BigDecimal raise10toPower(int exp10) {
-
-  /**
-   * Calculates log<sub>2</sub> of the given x
-   * @param x argument that can't be 0
-   * @return the value of log<sub>2</sub>(x)
-   */
-  static double log2(double x) {
-    // x can't be 0
-    return LOG2_E * Math.log(x);
-  } // static double log2(double x) {
-
-  /**
-   * Preliminary checks whether a value with the given binary exponent may belong
-   * to the range that is acceptable for {@code Quadruple}. For this purpose,
-   * the exponent value exceeding the strict limits of the allowed range by +/-1 is considered
-   * permissible, since it may get adjusted later.
-   * @param unbiasedExp the unbiased binary exponent of the value
-   * @return {@code true} if the exponent, being converted to biased form, falls within the range
-   * <span class="nowrap">{@code -129 < exp < EXPONENT_OF_MAX_VALUE + 1},</span> {@code false} otherwise
-   */
-  private boolean inAcceptableRange(long unbiasedExp) {
-    final long exponent = unbiasedExp + EXPONENT_BIAS;           // exp2 unbiased - bias it
-    if ((exponent   < -129) || (exponent > EXPONENT_OF_MAX_VALUE + 1))
-      return false;
-    return true;
-  } // private boolean inAcceptableRange(long unbiasedExp) {
-
-  /**
-   * For values of the unbiased binary exponent, corresponding to Quadruple values that would exceed
-   * the acceptable range, assigns to this instance corresponding boundary values -- {@code 0} or {@code Infinity) -- without affecting the sign.
-   * @param unbiasedExp
-   * @return this instance of Quadruple with the value of: 0 or -0 if the exponent value is less than -129,
-   * Infinity or -Infinity, if the exponent is greater than EXPONENT_OF_MAX_VALUE + 1, and unchanged value in other cases
-   * @param unbiasedExp the unbiased binary exponent of the value
-   * @see #inAcceptableRange(long)
-   */
-  private Quadruple assignBoundaryValue(long unbiasedExp) {
-    final long exponent = unbiasedExp + EXPONENT_BIAS;           // exp2 unbiased - bias it
-    if (exponent   < -129)
-      return assignZero(false);
-    if (exponent > EXPONENT_OF_MAX_VALUE + 1)
-      return assignInfinity(false);
-    return this;
-  } // private Quadruple assignBoundaryValue(long unbiasedExp) {
-
-  /**
-   * Finds the binary mantissa of the given value: <br>
-   * {@code mant = value / 2^exp2} for non-negative values of exp2,}<br>
-   * {@code mant = value * 2^exp2} for negative values of exp2.}<br>
-   * If {@code exp2} is found correctly, result falls in the range [1.0, 2.0)
-   * @param value a value whose mantissa is to be found (non-negative)
-   * @param exp2 the magnitude (absolute value) of the unbiased binary exponent of the value
-   * @param negExp a flag signifying that the real exponent is negative (i.e. the value < 1.0)
-   * @return the binary mantissa of the value
-   */
-  private BigDecimal findBinaryMantissa(BigDecimal value, long exp2, boolean negExp) {
-    final BigDecimal pow2 = twoRaisedTo(exp2);                      // power of 2
-    return (negExp)?  value.multiply(pow2, MC_120_HALF_EVEN) :  // binary mantissa
-                      value.divide(pow2, MC_120_HALF_EVEN);
-  } // private BigDecimal findBinaryMantissa(BigDecimal value, long exp2, boolean negExp) {
-
-  /**
-   * Raises {@code BigDecimal} value {@code 2.0} to the given power and returns the result
-   * @param exp2 the power to raise to
-   * @return {@code BigDecimal} value of {@code 2^exp2}
-   */
-  private BigDecimal twoRaisedTo(long exp2) {
-    final int _1e8 = 100_000_000;             // We can't raise a BigDecimal to a power >= 1_000_000_000 directly
-    return exp2 <= _1e8?
-        BD_TWO.pow((int)exp2, MC_120_HALF_EVEN) :
-        TWO_RAISED_TO_1E8.pow((int)(exp2 / _1e8), MC_120_HALF_EVEN )
-                       .multiply(BD_TWO.pow((int)(exp2 % _1e8), MC_120_HALF_EVEN), MC_120_HALF_EVEN);
-  } // private BigDecimal twoRaisedTo(long exp2) {
-
-  /** Assigns the value of the binary mantissa to the fields mantHi, mantLo of this instance.
-   * if the remainder that is to be lopped-off is >= 0.5 * 2^-128 and the value is not subnormal,
-   * the mantissa gets incremented and the exponent may be adjusted in the case of overflow.
-   * @param mant2 the binary mantissa of the value
-   * @param exp2 the magnitude (absolute value) of the binary exponent of the value
-   * @param negExp a flag signifying that original exponent was negative (to distinguish subnormal values)
-   * @return the value of exp2 (may have been adjusted in case of rounding-up)
-   */
-  private long assigndMantValue(BigDecimal mant2, long exp2, boolean negExp) {
-    BigDecimal fractPart = mant2.subtract(BigDecimal.ONE).multiply(TWO_RAISED_TO_64); // fract. part * 2^64
-    mantHi = fractPart.longValue();                                            // Higher 64 bits of mantissa
-
-    fractPart = fractPart.subtract(new BigDecimal(Long.toUnsignedString(mantHi))).multiply(TWO_RAISED_TO_64); // lower 64 bits
-    mantLo = fractPart.longValue();
-
-    // 20.09.22 18:14:37 1 + 2^-129 * (n + 0.499...) will round up
-    fractPart = fractPart.subtract(new BigDecimal(Long.toUnsignedString(mantLo)), MC_40_HALF_EVEN);   // Fraction left after multiplying by 2^128
-
-    // For subnormal values, negExp == true and exp2 >= Integer.MAX_VALUE
-    // Don't round them up, makeSubnormal will do it --
-    // unless the fractPart >= 1. fractPart may get rounded up to 1.0 for some subnormal values, since the value of mant2 may occur
-    // 1.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
-    // in the cases where it should be 2.0, due to the imprecision of twoRaisedTo()
-    if (    (!negExp || exp2 < Integer.MAX_VALUE)     // Not a subnormal
-         || fractPart.compareTo(BigDecimal.ONE) >= 0  // Or fractPart >= 1.0 (as a result of rounding of 0.9999999999...
-       ) {
-      if (fractPart.compareTo(HALF_OF_ONE) >= 0)
-        if (++mantLo == 0 && ++mantHi == 0)           //  Rounding up
-        exp2 += negExp? -1 : 1;                       // Overflow, adjust exponent
-    }
-    return exp2;
-  } // private long assigndMantValue(BigDecimal mant2, long exp2, boolean negExp) {
 
   /********************************************************************************************
    *** Used by assign(String s) ***************************************************************
@@ -2169,11 +1869,11 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * Assigns the value of +0 to this instance.
    * @return this instance with the new value (+0)
    */
-  private Quadruple assignZero() {
+  Quadruple assignZero() {
     negative = false;
     mantHi = mantLo = exponent = 0;
     return this;
-  } // private Quadruple assignZero() {
+  } // Quadruple assignZero() {
 
   /**
    * Assigns the value of -0 to this instance.
@@ -2217,150 +1917,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    ********************************************************************************************/
 
   protected void ____Used_by_conversions____() {} // Just to put a visible mark of the section in the outline view of the IDE
-
-  /**
-   * Builds a {@code BigDecimal} containing the value of the mantissa
-   * (in the range 1.0 -- 1.9999... for normal values or less for subnormal values)
-   * @return a {@code BigDecimal} containing the value of the mantissa
-   */
-  private BigDecimal buildBDMantissa() {
-    BigDecimal mant = new BigDecimal(Long.toUnsignedString(mantLo));
-    mant = mant.divide(TWO_RAISED_TO_64).add(new BigDecimal(Long.toUnsignedString(mantHi)));
-
-    if (exponent == 0) // subnormal
-      mant = mant.divide(TWO_RAISED_TO_63);                        // No Implied "1.", just divide by 2^63
-    else
-      mant = BigDecimal.ONE.add(mant.divide(TWO_RAISED_TO_64));    // + Implied "1.", and now we have the mantissa
-    return mant;
-  } // private BigDecimal buildBDMantissa() {
-
-  /**
-   * Throws a {@code NumberFormatException} with an appropriate message
-   * if we attempt to get a {@code BigDecimal} value of {@code NaN} or {@code Infinity}
-   */
-  private void checkNaNInfinity() {
-    if (exponent == EXPONENT_OF_INFINITY) {
-      throw new NumberFormatException("Can't convert "
-                  + (((mantHi | mantLo) != 0)? "NaN" :
-                       negative? "NEGATIVE_INFINITY" : "POSITIVE_INFINITY")
-                  + " to BigDecimal");
-    }
-  } // private void checkNaNInfinity() {
-
-  /**
-   * Converts the value of {@code this} instance to the value of the nearest IEEE-754
-   * quadruple-precision number, represented as an array of two {@code long}s,
-   * containing the 128 bits of the IEEE-754 quadruple, in the big-endian order,
-   * for the case when the value of this instance falls in the range of normal IEEE-754 quadruple values.
-   * @param result -- the array of 2 longs that is to be filled with the 128 bits of the resulting IEEE-754 quadruple
-   * @return the same input array filled with the bits of the resulting IEEE-754 quadruple
-   */
-  private long[] makeNormal_IEEELongs(long[] result) {
-    int unbiasedExponent = unbiasedExponent();
-    final long carry = (mantLo >>> 15) & 1L;              // The shifted-out bit
-    long ieeeMantLo = (mantLo >>> 16) | (mantHi << 48);   // Low-order 64 bits of the mantissa of IEEE-754 Quadruple
-    long ieeeMantHi = mantHi >>> 16;                      // High-order 48 bits
-
-    ieeeMantLo += carry;
-    if (carry != 0 && ieeeMantLo == 0) {                  // Propagate carry
-      if (++ieeeMantHi == 0x0001_0000_0000_0000L) {       // Mantissa overflow, need to adjust exponent
-        unbiasedExponent++;
-        ieeeMantHi  &= 0xFFFF_FFFF_FFFFL;                 // Clear this bit
-      }
-    }
-
-    if (unbiasedExponent > IEEE754_MAX_EXPONENT) {        // Overflow, return infinity
-      result[0] = negative ?  IEEE754_MINUS_INFINITY_LEAD :
-                              IEEE754_INFINITY_LEAD;
-      return result;
-    }
-
-    // Mantissa:
-    result[1] = ieeeMantLo;
-    result[0] = ieeeMantHi;
-    // Exponent:
-    final long biasedExponent = unbiasedExponent + IEEE754_EXPONENT_BIAS;
-    result[0] |= biasedExponent << 48;                    // To high-order 16 bits (the highest remains 0)
-    // Sign:
-    if (negative)
-      result[0] |= IEEE754_MINUS_ZERO_LEAD;               // sign bit
-
-    return result;
-  } // private long[] makeNormal_IEEELongs(long[] result) {
-
-  /**
-   * Converts the value of {@code this} instance to the value of the nearest IEEE-754
-   * quadruple-precision number, represented as an array of two {@code long}s,
-   * containing the 128 bits of the IEEE-754 quadruple, in the big-endian order,
-   * for the case when the value of this instance falls in the range of subnormal IEEE-754 quadruple values.
-   * @param result -- the array of 2 longs that is to be filled with the 128 bits of the resulting IEEE-754 quadruple
-   * @return the same input array filled with the bits of the resulting IEEE-754 quadruple
-   */
-  private long[] makeSubnormal_IEEELongs(long[] result) {
-    final int unbiasedExponent = unbiasedExponent();
-    long ieeeMantLo = (mantLo >>> 16) | (mantHi << 48);   // Low-order 64 bits of the mantissa of IEEE-754 Quadruple
-    // High-order 48 bits + implicit lead bit which is getting explicit for subnormals:
-    long ieeeMantHi = (mantHi >>> 16) | 0x0001_0000_0000_0000L;
-
-    final int shift =  IEEE754_MIN_NORMAL_EXPONENT - unbiasedExponent;
-    final long shiftedOutBit = shift > 64?  (ieeeMantHi >>> (shift - 65)) & 1L:
-                                            (ieeeMantLo >>> (shift - 1)) & 1L;
-    if (shift >= 64) {
-      ieeeMantLo = ieeeMantHi >>> (shift - 64);
-      ieeeMantHi = 0;
-    } else {
-      ieeeMantLo = (ieeeMantLo >>> shift) | (ieeeMantHi << 64 - shift);
-      ieeeMantHi = ieeeMantHi >>> shift;
-    }
-    ieeeMantLo += shiftedOutBit;
-    if (shiftedOutBit != 0 && ieeeMantLo == 0)
-      ieeeMantHi++;                           // If carry propagates to bit 0x0001_000.., it becomes the exponent, and that's all right
-                                              // A subnormal becomes min normal
-    result[1] = ieeeMantLo;
-    result[0] = ieeeMantHi;                   //
-    // Sign:
-    if (negative)
-      result[0] |= IEEE754_MINUS_ZERO_LEAD;           // sign bit
-
-    return result;
-  } // private long[] makeSubnormal_IEEELongs(long[] result) {
-
-
-  /**
-   * Splits the {@code long} items of the given array into bytes and returns
-   * an array of bytes containing the bits of the original longs, in the big-endian order.
-   * The most significant bit of {@code longs[0]} becomes the MSB of result[0], etc.
-   * @param longs an array of longs to be split
-   * @return an array of resulting bytes
-   */
-  private static byte[] splitToBytes(long[] longs) {
-    final byte[] bytes = new byte[longs.length * 8];
-    for (int i = 0; i < longs.length; i++) {
-      long currentLong = longs[i];
-      for (int j = 7; j >= 0; j--) {
-        bytes[i * 8 + j] = (byte) currentLong;
-        currentLong >>>= 8;
-      }
-    }
-    return bytes;
-  } // private static byte[] splitToBytes(long[] longs) {
-
-  /**
-   * Merges the {@code byte} items of the given array into longs, 8 bytes per each long, and returns
-   * an array of longs containing the bits of the original bytes, in the big-endian order.
-   * The most significant bit of {@code bytes[0]} becomes the MSB of result[0], etc.
-   * @param longs an array of longs to be split
-   * @return an array of resulting bytes
-   */
-  private static long[] mergeBytesToLongs(byte[] bytes) {
-    final long[] longs = new long[bytes.length / 8];
-    for (int i = 0; i < longs.length; i++) {
-      for (int j = 0; j < 8; j++) {
-        longs[i] = (longs[i] << 8) | (bytes[i * 8 + j]) & 0xFFL;
-      }
-    }
-    return longs;
-  } // private static long[] mergeBytesToLongs(byte[] bytes) {
 
   /********************************************************************************************
    *** Used_by_arithmetic *********************************************************************
