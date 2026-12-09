@@ -64,11 +64,11 @@ more accurately than the standard `double` allows, and at the same time
 to do them faster than the standard `BigDecimal` can do. This ability may be important
 for some resource-intensive scientific computing and simulations.
 
-The results below were obtained with version 1.2.1 on an AMD Ryzen 7 170 with OpenJDK 21.0.13,
+The results below were obtained on an AMD Ryzen 7 170 with OpenJDK 21.0.13,
 using the [benchmarks project](https://github.com/m-vokhm/Quadruple_benchmarks), which describes
 the benchmarks and the data in detail. `BigDecimal` is limited to 38 decimal digits
-(`MathContext(38, HALF_EVEN)`) to make the precision comparable. The operands are random values
-with full 128-bit mantissas and close exponents.
+(`MathContext(38, HALF_EVEN)`, both the operands and the results) to make the precision comparable.
+The operands are random values with full 128-bit mantissas and close exponents.
 
 The times are in nanoseconds per operation. The instance methods of `Quadruple` (`a.add(b)`) change the value
 of an existing instance, the static ones (`Quadruple.add(a, b)`) create a new instance with the result.
@@ -76,20 +76,20 @@ The last column shows how many times the instance methods are faster than `BigDe
 
 | Operation      | Quadruple, instance | Quadruple, static | BigDecimal | Ratio |
 |----------------|--------------------:|------------------:|-----------:|------:|
-| Addition       |                7.00 |              8.07 |        407 |    58 |
-| Subtraction    |                7.10 |              8.03 |        425 |    60 |
-| Multiplication |                65.2 |              65.5 |        515 |   7.9 |
-| Division       |                98.3 |               100 |        444 |   4.5 |
-| Square root    |                 510 |               512 |       3941 |   7.7 |
+| Addition       |                6.83 |              7.79 |        193 |    28 |
+| Subtraction    |                6.75 |              8.16 |        186 |    28 |
+| Multiplication |                64.4 |              65.5 |        219 |   3.4 |
+| Division       |                99.2 |               101 |        236 |   2.4 |
+| Square root    |                 559 |               542 |       3097 |   5.5 |
 
 ![Time per operation, ns: Quadruple versus BigDecimal](images/Arithmetic_time.svg)
 
 Conversions from and to strings are currently slower than those of `BigDecimal`:
-`toString()` takes 788 ns versus 445 ns, and parsing a string with a 40-digit mantissa takes 2554 ns versus 263 ns.
+`toString()` takes 732 ns versus 426 ns, and parsing a string with a 40-digit mantissa takes 2504 ns versus 254 ns.
 Speeding up the parsing is planned for one of the next releases.
 
 The immutable nature of `BigDecimal` means that each arithmetic operation creates new objects:
-in these benchmarks, from 600 to 800 bytes per operation for the four basic operations, and about 6800 bytes
+in these benchmarks, from 450 to 560 bytes per operation for the four basic operations, and about 6000 bytes
 for the square root. In intensive calculations on large amounts of data this puts a high load
 on the garbage collector, which takes the time of other processor cores as well,
 so that the performance of other tasks running on the computer decreases.
@@ -106,18 +106,20 @@ to the instance methods.
 
 | Operation      | Quadruple, instance:<br>clock / CPU | Quadruple, static:<br>clock / CPU | BigDecimal:<br>clock / CPU | Ratio:<br>clock / CPU |
 |----------------|------------:|------------:|-----------:|---------:|
-| Addition       | 18.9 / 18.9 | 22.2 / 27.7 | 450 / 1061 |  24 / 56 |
-| Subtraction    | 18.7 / 18.7 | 22.3 / 27.8 | 469 / 1037 |  25 / 55 |
-| Multiplication | 67.6 / 67.7 | 77.1 / 81.1 | 562 / 1170 | 8.3 / 17 |
-| Division       |   107 / 107 |   119 / 129 |  500 / 999 | 4.7 / 9.3 |
+| Addition       | 17.9 / 18.0 | 21.1 / 25.9 |  222 / 627 |  12 / 35 |
+| Subtraction    | 18.7 / 18.7 | 21.8 / 27.5 |  245 / 735 |  13 / 39 |
+| Multiplication | 67.0 / 67.2 | 78.6 / 82.8 |  265 / 731 | 4.0 / 11 |
+| Division       |   106 / 106 |   120 / 130 |  268 / 666 | 2.5 / 6.3 |
 
 ![Total CPU time per operation on arrays of 4M elements, ns: Quadruple versus BigDecimal](images/Large_arrays_CPU_time.svg)
 
-Here `BigDecimal` keeps from 2 to 2.4 processor cores busy on average because of the garbage collection,
+Here `BigDecimal` keeps from 2.5 to 3 processor cores busy on average because of the garbage collection,
 while the instance methods of `Quadruple` use only one.
 
-These numbers are not comparable with those published for the versions up to 1.2.1: the older ones were obtained
+These numbers are not comparable with those published earlier. The ones for the versions up to 1.2.0 were obtained
 on a different machine with a previous version of the benchmarks, which had a considerable measurement overhead.
+The ones published after the release of 1.2.1 used the exact values of the operands for `BigDecimal`, up to 100 digits
+long instead of 38, which made `BigDecimal` about twice as slow.
 
 #### Usage
 A simple example:
