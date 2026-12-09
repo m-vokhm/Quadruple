@@ -16,14 +16,14 @@ import java.nio.file.Paths;
  * {@code 10^(i * 256^L)} (or {@code 10^-(i * 256^L)} for the negative table) for {@code i = 0..255},
  * the highest level only for {@code i = 0..38}, which covers the whole range of exponents of {@code Quadruple}.
  *
- * <p>Each entry is 4 longs: the binary exponent {@code E} and 192 bits of the mantissa {@code M}
- * (most significant word first), {@code 2^191 <= M < 2^192}, so that
- * {@code 10^j ~= M * 2^(E - 191)}, i.e. {@code E = floor(log2(10^j))}.
+ * <p>Each entry is {@link #ENTRY_SIZE} = 5 longs: the binary exponent {@code E} and 256 bits of the mantissa {@code M}
+ * (most significant word first), {@code 2^255 <= M < 2^256}, so that
+ * {@code 10^j ~= M * 2^(E - 255)}, i.e. {@code E = floor(log2(10^j))}.
  * The mantissa is rounded to the nearest, ties (possible only for exact values) are rounded up;
- * the entries with {@code 0 <= j <= 82} are exact.
+ * the entries with {@code 0 <= j <= 110} are exact.
  *
  * <p>The values are computed with a floating-point arithmetic having a mantissa of {@link #PRECISION} bits,
- * which gives the error far below the half of the unit of the 192-th bit; the generator verifies that
+ * which gives the error far below the half of the unit of the 256-th bit; the generator verifies that
  * no value is too close to a rounding boundary to be rounded reliably.
  *
  * <p>Usage (from the project root, after {@code mvn test-compile}):
@@ -37,7 +37,12 @@ public final class PowersOfTenGenerator {
   /** The number of bits in the mantissas of the interim values */
   public static final int PRECISION = 512;
 
-  private static final int MANT_BITS = 192;
+  /** The number of words in the mantissa of an entry */
+  public static final int MANT_WORDS = 4;
+  /** The number of longs in an entry: the exponent and the mantissa */
+  public static final int ENTRY_SIZE = MANT_WORDS + 1;
+
+  private static final int MANT_BITS = 64 * MANT_WORDS;
 
   private PowersOfTenGenerator() {}
 
@@ -54,14 +59,14 @@ public final class PowersOfTenGenerator {
   }
 
   /**
-   * Computes the table: all the levels one after another, 4 longs per entry
+   * Computes the table: all the levels one after another, {@link #ENTRY_SIZE} longs per entry
    * @param negative {@code true} for the table of negative powers
-   * @param precision the number of bits of the interim values, at least 256
+   * @param precision the number of bits of the interim values, much greater than 256 (e.g. 512)
    */
   public static long[] generate(boolean negative, int precision) {
     int count = 0;
     for (final int size : LEVEL_SIZES) count += size;
-    final long[] table = new long[count * 4];
+    final long[] table = new long[count * ENTRY_SIZE];
     int idx = 0;
     for (int level = 0; level < LEVEL_SIZES.length; level++)
       for (int i = 0; i < LEVEL_SIZES[level]; i++) {
@@ -70,7 +75,7 @@ public final class PowersOfTenGenerator {
         final boolean exact = !negative && BigInteger.valueOf(5).pow((int)Math.min(j, precision)).bitLength() <= precision;
         if (negative) p = p.reciprocal();
         p.roundTo(MANT_BITS, exact, table, idx, (negative ? "10^-" : "10^") + j);
-        idx += 4;
+        idx += ENTRY_SIZE;
       }
     return table;
   }
@@ -78,6 +83,8 @@ public final class PowersOfTenGenerator {
   static String generateSource() {
     final StringBuilder sb = new StringBuilder();
     sb.append(HEADER);
+    sb.append("  /** The number of longs in an entry: the binary exponent and " + MANT_WORDS + " words of mantissa */\n");
+    sb.append("  static final int ENTRY_SIZE = " + ENTRY_SIZE + ";\n\n");
     appendTable(sb, false, "POS_POWERS_OF_10", "posPowers");
     appendTable(sb, true, "NEG_POWERS_OF_10", "negPowers");
     sb.append("} // final class PowersOfTen\n");
@@ -87,7 +94,7 @@ public final class PowersOfTenGenerator {
   private static void appendTable(StringBuilder sb, boolean negative, String name, String method) {
     final long[] table = generate(negative, PRECISION);
     final String sign = negative ? "-" : "";
-    sb.append(String.format("  /** %s powers of ten, 4 longs per entry: binary exponent and 192 bits of mantissa */\n",
+    sb.append(String.format("  /** %s powers of ten, 5 longs per entry: binary exponent and 256 bits of mantissa */\n",
                             negative ? "Negative" : "Positive"));
     sb.append(String.format("  static final long[] %s = %s();\n\n", name, method));
     sb.append(String.format("  private static long[] %s() {\n", method));
@@ -96,9 +103,9 @@ public final class PowersOfTenGenerator {
     for (int level = 0; level < LEVEL_SIZES.length; level++) {
       sb.append(String.format("      // Level %d: 10^%s(i * %d)\n", level, sign, 1L << (8 * level)));
       for (int i = 0; i < LEVEL_SIZES[level]; i++) {
-        sb.append(String.format("      %11dL, %s, %s, %s, // 10^%s%d\n", table[idx],
-            hex(table[idx + 1]), hex(table[idx + 2]), hex(table[idx + 3]), sign, powerOfEntry(level, i)));
-        idx += 4;
+        sb.append(String.format("      %11dL, %s, %s, %s, %s, // 10^%s%d\n", table[idx],
+            hex(table[idx + 1]), hex(table[idx + 2]), hex(table[idx + 3]), hex(table[idx + 4]), sign, powerOfEntry(level, i)));
+        idx += ENTRY_SIZE;
       }
     }
     sb.append("    };\n");
@@ -179,8 +186,8 @@ public final class PowersOfTenGenerator {
         e++;
       }
       table[idx] = e;
-      for (int w = 0; w < 3; w++)
-        table[idx + 1 + w] = mant.shiftRight(64 * (2 - w)).longValue();
+      for (int w = 0; w < MANT_WORDS; w++)
+        table[idx + 1 + w] = mant.shiftRight(64 * (MANT_WORDS - 1 - w)).longValue();
     }
 
     /** Shifts right by the given number of bits, rounding half-up */
@@ -221,9 +228,10 @@ package com.mvohm.quadruple;
  * contains {@code 10^(i * 256^L)} for {@code i = 0..255} (for {@code i = 0..38} in level 3),
  * or {@code 10^-(i * 256^L)} in the table of negative powers.
  *
- * <p>Each entry is 4 longs: the binary exponent {@code E} and 192 bits of the mantissa {@code M}
- * (most significant word first), {@code 2^191 <= M < 2^192}, so that {@code 10^j ~= M * 2^(E - 191)}.
- * The mantissas are rounded to the nearest; the entries for {@code 10^0 .. 10^82} are exact.
+ * <p>Each entry is {@link #ENTRY_SIZE} longs: the binary exponent {@code E} and 256 bits of the mantissa {@code M}
+ * (most significant word first), {@code 2^255 <= M < 2^256}, so that {@code 10^j ~= M * 2^(E - 255)}.
+ * The mantissas are rounded to the nearest; the entries for {@code 10^0 .. 10^110} are exact.
+ * The parser uses the higher 192 bits of the mantissas (truncated), {@code toString()} uses all 256.
  */
 final class PowersOfTen {
 

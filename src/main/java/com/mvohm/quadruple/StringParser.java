@@ -376,7 +376,7 @@ final class StringParser {
     for (int level = 0; level < 4; level++) {
       final int i = (int)(absK >>> (8 * level)) & 0xFF;
       if (i == 0) continue;                   // 10^0, nothing to multiply by
-      final int idx = (256 * level + i) * 4;  // The entry: exponent, 3 words of mantissa
+      final int idx = (256 * level + i) * PowersOfTen.ENTRY_SIZE;  // The entry: exponent, mantissa (only the higher 3 words are used)
       if (factor == null) {                   // The first non-trivial entry
         factor = table;
         factorIdx = idx + 1;
@@ -394,14 +394,14 @@ final class StringParser {
   } // private long multiplyByPowerOfTen(long k) {
 
   /*
-   * Rounding. The error of the computed product comes from the truncation of N to 192 bits and of the products
-   * (downwards), from the rounding of the table entries (either way), and from rounding the decimal digits
-   * to MAX_MANTISSA_LENGTH (either way, negligible); it's less than 8 units of the least significant bit
-   * of the 192-bit product, i.e. less than 8 * 2^-63 = ~8.7e-19 ulp of the result.
+   * Rounding. The error of the computed product comes from the truncation of N, of the table entries
+   * (256-bit, rounded to the nearest, used truncated to 192 bits) and of the products (all downwards),
+   * and from rounding the decimal digits to MAX_MANTISSA_LENGTH (either way, negligible); it's less than
+   * 10 units of the least significant bit of the 192-bit product, i.e. less than 10 * 2^-63 = ~1.1e-18 ulp of the result.
    * The value gets rounded up if the discarded part is greater than or equal to (1/2 - DELTA) ulp,
    * where DELTA = 2^-58 ulp (~3.5e-18 ulp), so that exact halves are always rounded up,
    * while the values that are below halves by more than 1e-17 ulp (as the documentation of the assign(String) states)
-   * are always rounded down (the values below halves by less than DELTA + error, ~4.3e-18 ulp, may get rounded up).
+   * are always rounded down (the values below halves by less than DELTA, ~3.5e-18 ulp, may get rounded up).
    * The rounding decision uses the higher ROUNDING_BITS bits of the discarded part:
    * the condition above is equivalent to (these bits) >= 2^57 - 1
    */

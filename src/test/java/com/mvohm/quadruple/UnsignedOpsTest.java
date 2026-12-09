@@ -56,7 +56,7 @@ class UnsignedOpsTest {
       }
     for (int i = DataHelpers.scaled(2000); i > 0; i--)
       factors.add(new long[] { randomWord(rand) | Long.MIN_VALUE, randomWord(rand), randomWord(rand) });
-    for (int i = 0; i < PowersOfTen.POS_POWERS_OF_10.length; i += 4 * 17) {  // Some entries of the tables
+    for (int i = 0; i < PowersOfTen.POS_POWERS_OF_10.length; i += PowersOfTen.ENTRY_SIZE * 17) {  // Some entries of the tables
       factors.add(mantissa(PowersOfTen.POS_POWERS_OF_10, i));
       factors.add(mantissa(PowersOfTen.NEG_POWERS_OF_10, i));
     }
@@ -115,6 +115,7 @@ class UnsignedOpsTest {
     }
   }
 
+  /** The higher 3 words of the mantissa of the entry */
   private static long[] mantissa(long[] table, int idx) {
     return new long[] { table[idx + 1], table[idx + 2], table[idx + 3] };
   }
