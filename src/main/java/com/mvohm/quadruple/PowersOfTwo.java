@@ -25,7 +25,7 @@ import static com.mvohm.quadruple.Buffers.pack_12x32_to_3x64;
 import com.mvohm.quadruple.Buffers.ThreadLocalBuffers;
 
 /**
- * Powers of two in the quasidecimal form, used by {@code toString()} and by parsing strings.
+ * Powers of two in the quasidecimal form, used by {@code toString()}.
  */
 final class PowersOfTwo {
 

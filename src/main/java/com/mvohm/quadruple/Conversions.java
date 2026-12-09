@@ -282,7 +282,7 @@ final class Conversions {
    * @param x argument that can't be 0
    * @return the value of log<sub>2</sub>(x)
    */
-  static double log2(double x) {
+  private static double log2(double x) {
     // x can't be 0
     return LOG2_E * Math.log(x);
   } // static double log2(double x) {

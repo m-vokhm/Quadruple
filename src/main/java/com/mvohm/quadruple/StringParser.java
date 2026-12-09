@@ -19,11 +19,8 @@
 package com.mvohm.quadruple;
 
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
-import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
-import static com.mvohm.quadruple.Quadruple.HIGHER_32_BITS;
-import static com.mvohm.quadruple.Quadruple.LOG2_10;
-import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
+import static com.mvohm.quadruple.Quadruple.HIGH_BIT;
 import static com.mvohm.quadruple.Quadruple.MAX_EXP10;
 import static com.mvohm.quadruple.Quadruple.MAX_VALUE;
 import static com.mvohm.quadruple.Quadruple.MIN_EXP10;
@@ -32,9 +29,6 @@ import static com.mvohm.quadruple.Quadruple.MIN_VALUE;
 import static com.mvohm.quadruple.Quadruple.NEGATIVE_INFINITY;
 import static com.mvohm.quadruple.Quadruple.NaN;
 import static com.mvohm.quadruple.Quadruple.POSITIVE_INFINITY;
-import static com.mvohm.quadruple.Conversions.log2;
-
-import java.util.Arrays;
 
 /**
  * A class that parses a string containing a numeric value and sets the fields of its {@code Quadruple} owner accordingly.
@@ -94,8 +88,6 @@ final class StringParser {
   /**
    * Parses a string containing a floating-point number and sets the fields
    * of the owner (a {@code Quadruple} instance)
-   * <br>uses static arrays
-   * <b><i>BUFFER_4x64_B, BUFFER_6x32_A, BUFFER_6x32_B, BUFFER_6x32_C, BUFFER_12x32</i></b>
    * @param source input string to parse
    * @param owner the Quadruple instance whose fields are to set so that it has the value presented by the <b>source</b>
    * @return the <b>owner</b> with the values of the fields modified to correspond to the value presented by the <b>source</b>
@@ -237,9 +229,12 @@ final class StringParser {
 
   /**
    * Builds a quadruple value based on the parts of the decimal floating-point number found by {@link #decompose}.
-   * Puts the value into the owner's fields
-   * <br>uses static arrays
-   * <b><i>BUFFER_4x64_B, BUFFER_6x32_A, BUFFER_6x32_B, BUFFER_6x32_C, BUFFER_12x32</i></b>,
+   * Puts the value into the owner's fields.<br>
+   * The value is {@code N * 10^k}, where {@code N} is the integer made of the significant digits (at most
+   * {@code MAX_MANTISSA_LENGTH}, the rest are rounded off), and {@code k = exp10 - (number of digits - 1)}.
+   * {@code N}, normalized to 192 bits, gets multiplied by {@code 10^k} taken from {@link PowersOfTen},
+   * the higher 192 bits of the product are rounded to 128 bits of the mantissa
+   * (or less, for subnormal values).
    */
   private void buildQuadruple() {
     owner.negative = negative;
@@ -248,42 +243,25 @@ final class StringParser {
       return;
     }
 
-    final long[] buff6x32c = Buffers.threadLocalBuffers.get().BUFFER_6x32_C;
-    final long exp10 = this.exp10 + parseMantissa(buff6x32c);  // Finds numeric value of the decimal mantissa and puts it
-                                                               // into buff_6x32_C. Rounding may require exponent correction
-                                                               // (like 9.99e1 -> 1.0e2)
+    int count = digitCount;
+    long exp10 = this.exp10;
+    if (count > MAX_MANTISSA_LENGTH) {                // Strip extra digits that can't affect the result
+      count = MAX_MANTISSA_LENGTH;
+      if (digits[count] >= 5)                         // The highest digit to be truncated
+        exp10 += addCarry(count);                     // Round-up, may require exponent correction (99.9 -> 100)
+    }
 
     if (exceedsAcceptableExponentRange(exp10)) return;  // exp10 < MIN_EXP10 or exp10 > MAX_EXP10. Assigns corresponding value to the owner in this case.
 
-    final long exp2 = findBinaryExponent(exp10, buff6x32c);
-    findBinaryMantissa((int)exp10, exp2, buff6x32c);  // Finds binary mantissa and possible exponent correction. Fills the owner's fields.
+    long exp2 = findNormalizedMantissa(count);        // N ~= mant * 2^(exp2 - 191)
+    exp2 += multiplyByPowerOfTen(exp10 - (count - 1)); // N * 10^k ~= mant * 2^(exp2 - 191)
+    exp2 += EXPONENT_BIAS;
+
+    if (exp2 > 0)
+      assignNormal(exp2);
+    else
+      assignSubnormal(exp2);
   } // private void buildQuadruple() {
-
-  /**
-   * Finds the numeric value of the normalized decimal mantissa
-   * in "quasidecimal" format ( M * 2^192 / 10, so that 1.0 becomes 0x19..99, and 9.99..99 becomes 0xFF..FF)
-   * and puts it into the given buffer.
-   * The digits beyond {@code MAX_MANTISSA_LENGTH} are rounded off (half-up, by the first digit dropped).
-   * @param buffer a buffer to put the numeric value to
-   * @return exponent correction to be added to the number's exponent:
-   * 1 if 99..99 got rounded up to 100..00, 0 otherwise
-   */
-  private int parseMantissa(long[] buffer) {
-    int count = digitCount;
-    int expCorr = 0;
-    if (count > MAX_MANTISSA_LENGTH) {    // Strip extra digits that can't affect the result
-      count = MAX_MANTISSA_LENGTH;
-      if (digits[count] >= 5)             // The highest digit to be truncated
-        expCorr = addCarry(count);        // Round-up
-    }
-
-    Arrays.fill(buffer, 0);
-    for (int i = count - 1; i >= 0; i--) { // digits, starting from the last
-      buffer[0] |= (long)digits[i] << 32;
-      Buffers.divBuffBy10(buffer);
-    }
-    return expCorr;
-  } // private int parseMantissa(long[] buffer) {
 
   /**
    * Adds 1 to the lowest of the first {@code count} digits, propagating carry as needed
@@ -318,203 +296,179 @@ final class StringParser {
     return false;
   }
 
-  /** (2^63) / 10 =~ 9.223372e17*/
-  private static final double TWO_POW_63_DIV_10 = 922337203685477580d; // 2^63 / 10
+  /** Powers of ten that fit in a long, 10^0 .. 10^18 */
+  private static final long[] LONG_POWERS_OF_10 = {
+    1L, 10L, 100L, 1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L, 100_000_000L, 1_000_000_000L,
+    10_000_000_000L, 100_000_000_000L, 1_000_000_000_000L, 10_000_000_000_000L, 100_000_000_000_000L,
+    1_000_000_000_000_000L, 10_000_000_000_000_000L, 100_000_000_000_000_000L, 1_000_000_000_000_000_000L,
+  };
+
+  /** The number of decimal digits that are converted to a long at once */
+  private static final int DIGITS_PER_CHUNK = 18;
 
   /**
-   * Finds binary exponent, using decimal exponent and mantissa.<br>
-   * exp2 = exp10 * log<sub>2</sub>(10) + log<sub>2</sub>(mant)<br>
-   * @param exp10 decimal exponent
-   * @param mantissa array of longs containing decimal mantissa (divided by 10)
-   * @return found value of binary exponent
+   * The 192-bit mantissa being built, most significant word first; normalized (the highest bit is set).
+   * Holds {@code N}, then the product {@code N * 10^k}
    */
-  private static long findBinaryExponent(long exp10, long[] mantissa) {
-    final long mant10 =  mantissa[0] << 31 | mantissa[1] >>> 1;   // Higher 63 bits of the mantissa, in range
-                                                                  // 0x0CC..CCC -- 0x7FF..FFF (2^63/10 -- 2^63-1)
-    final double mant10d = mant10 / TWO_POW_63_DIV_10;            // decimal value of the mantissa in range 1.0..9.9999...
-    return (long) Math.floor( (exp10) * LOG2_10 + log2(mant10d) ); // Binary exponent
-  } // private static long findBinaryExponent(long exp10, long[] mantissa) {
+  private final long[] mant = new long[3];
+  /** A buffer for the product of powers of ten */
+  private final long[] power = new long[3];
 
   /**
-   * Finds binary mantissa based on the given decimal mantissa and binary exponent,
-   * <pre>mant<sub>2</sub> = mant<sub>10</sub> * 10^exp<sub>10</sub> / 2^exp<sub>2</sub></pre>
-   * Assigns the found mantissa value to the owner's fields mantHi, mantLo and sets its binary exponent.
-   * <br>uses static arrays
-   * <b><i>BUFFER_4x64_B, BUFFER_6x32_A, BUFFER_6x32_B, BUFFER_12x32</i></b>,
-   * @param exp10 decimal exponent from the source string
-   * @param exp2 binary mantissa found from decimal mantissa
-   * @param mantissa a buffer containing unpacked quasidecimal mantissa (6 x 32 bits)
+   * Converts the first {@code count} significant digits to an integer {@code N} (up to 196 bits)
+   * and puts its higher 192 bits, normalized, into {@link #mant} (the lower bits are truncated).
+   * @param count the number of digits to use, at most {@code MAX_MANTISSA_LENGTH}
+   * @return the binary exponent of N, {@code floor(log2(N))}, so that {@code N ~= mant * 2^(exp - 191)}
    */
-  private void findBinaryMantissa(int exp10, long exp2, long[] mantissa) {
-    final long[] powerOf2 = PowersOfTwo.powerOfTwo(-exp2); // pow(2, -exp2): division by 2^exp2 is multiplication by 2^(-exp2) actually
-    long[] product = Buffers.threadLocalBuffers.get().BUFFER_12x32;   // use it for the product (M * 10^E / 2^e)
-    product = multUnpacked6x32bydPacked(mantissa, powerOf2, product); // product in buff_12x32
-    Buffers.multBuffBy10(product);          // "Quasidecimals" are numbers divided by 10
+  private long findNormalizedMantissa(int count) {
+    long n3 = 0, n2 = 0, n1 = 0, n0 = 0;  // N, 256 bits; n0 is the least significant word
+    for (int i = 0; i < count; ) {
+      final int end = Math.min(i + DIGITS_PER_CHUNK, count);
+      long chunk = 0;
+      for (int j = i; j < end; j++)
+        chunk = chunk * 10 + digits[j];
+      final long factor = LONG_POWERS_OF_10[end - i];
 
-    if (powerOf2[0] != -exp10)
-      Buffers.multBuffBy10(product);        // For some combinations of exp2 and exp10, additional multiplication needed (see mant2_from_M_E_e.xls)
-
-    exp2 += normalizeMant(product);         // compensate possible inaccuracy of logarithms used to compute exp2
-    exp2 += EXPONENT_BIAS;                     // add bias
-
-    // For subnormal values, exp2 <= 0
-    if (exp2 <= 0) {                        // subnormal
-      // Don't round subnormals up, makeSubnormal will round them,
-      // unless bits 129..191 of the product >= 0xFFFF_FFFF_FFFF_FFE0L
-      // (i.e. unless the fractional part of the mantissa >= (0.5 - 1.7e-18))
-
-      if (product[4] == 0xFFFF_FFFFL        // 20.11.24 17:34:48 Max. deviation for subnormals seems to be 1e-18
-          && (product[5] & 0xFFFF_FFE0L) == 0xFFFF_FFE0L) // && (product[5] & 0xFFFF_FF00L) == 0xFFFF_FF00L)
-        exp2+= roundUp(product);            // round up, may require exponent correction
-
-      fillOwnerMantissaFrom(product);       // 128 bits mantHi, mantLo from unpacked buffer
-      if (exp2 <= 0)
-        exp2 = MantissaOps.makeSubnormal(owner, exp2); // Shift to the right by exp2 bits, may correct exp2 in case of rounding up
-    } else {
-      exp2+= roundUp(product);              // round up, may require exponent correction
-      fillOwnerMantissaFrom(product);
+      long lo, hi, sum;                     // N = N * factor + chunk
+      lo = n0 * factor; hi = UnsignedOps.unsignedMultiplyHigh(n0, factor);
+      sum = lo + chunk; hi += UnsignedOps.carry(lo, chunk, sum);
+      n0 = sum; long carry = hi;
+      lo = n1 * factor; hi = UnsignedOps.unsignedMultiplyHigh(n1, factor);
+      sum = lo + carry; hi += UnsignedOps.carry(lo, carry, sum);
+      n1 = sum; carry = hi;
+      lo = n2 * factor; hi = UnsignedOps.unsignedMultiplyHigh(n2, factor);
+      sum = lo + carry; hi += UnsignedOps.carry(lo, carry, sum);
+      n2 = sum; carry = hi;
+      n3 = n3 * factor + carry;             // Can't overflow, N < 10^59 < 2^196
+      i = end;
     }
 
-    if (exp2 > EXPONENT_OF_MAX_VALUE) {     // Infinity (the exponent may be greater than that of Infinity,
-      owner.exponent = EXPONENT_OF_INFINITY; // for values up to 1e646456994, and would wrap around as int)
-      owner.mantHi = owner.mantLo = 0;
-    } else
-      owner.exponent = (int)exp2;
-  } // private static void findMant2(int exp10, long exp2, long[] mantissa) {
+    int shift = 0;                          // Normalize: shift left so that the highest bit gets set
+    while (n3 == 0) {                       // N != 0, since its first digit is not 0
+      n3 = n2; n2 = n1; n1 = n0; n0 = 0;
+      shift += 64;
+    }
+    final int lz = Long.numberOfLeadingZeros(n3);
+    if (lz != 0) {
+      n3 = n3 << lz | n2 >>> (64 - lz);
+      n2 = n2 << lz | n1 >>> (64 - lz);
+      n1 = n1 << lz | n0 >>> (64 - lz);
+    }
+    mant[0] = n3; mant[1] = n2; mant[2] = n1;
+    return 255 - (shift + lz);
+  } // private long findNormalizedMantissa(int count) {
 
   /**
-   * Multiplies unpacked 192-bit value by a packed 192-bit factor
-   * <br>uses static arrays
-   * <b><i>BUFFER_6x32_B</i></b>
-   * @param factor1 a buffer containing unpacked quasidecimal mantissa (6 x 32 bits)
-   * @param factor2 an array of 4 longs containing packed quasidecimal power of two
-   * @param product a buffer of at least 12 longs to hold the product
-   * @return an unpacked (with 32 bits used only) value of 384 bits of the product put in the {@code product}
+   * Multiplies the mantissa in {@link #mant} by {@code 10^k}, taken from {@link PowersOfTen}
+   * as a product of at most 4 entries, for {@code |k| = a * 2^24 + b * 2^16 + c * 2^8 + d}.
+   * The product, normalized, replaces the mantissa.
+   * @param k the power of ten, {@code |k| < 39 * 2^24}
+   * @return the increment of the binary exponent: if {@code mant * 2^-191 = x} before the call,
+   * then after it {@code mant * 2^-191 * 2^result ~= x * 10^k}
    */
-  private static long[] multUnpacked6x32bydPacked(long[] factor1, long[] factor2, long[] product) {
-    final long[] buff6x32 = Buffers.threadLocalBuffers.get().BUFFER_6x32_B;
+  private long multiplyByPowerOfTen(long k) {
+    final long[] table = k >= 0 ? PowersOfTen.POS_POWERS_OF_10 : PowersOfTen.NEG_POWERS_OF_10;
+    final long absK = Math.abs(k);
 
-    Arrays.fill(product, 0);
-    Buffers.unpack_3x64_to_6x32(factor2, buff6x32); // It's the powerOf2, with exponent in 0'th word
-    factor2 = buff6x32;
-
-    final int maxFactIdx = factor1.length - 1;
-
-    for (int i = maxFactIdx; i >= 0; i--) // compute partial 32-bit products
-      for (int j = maxFactIdx; j >= 0; j--) {
-        final long part = factor1[i] * factor2[j];
-        product[j + i + 1] += part & LOWER_32_BITS;
-        product[j + i] += part >>> 32;
+    long[] factor = null;                     // The power of ten: factor[factorIdx..+2] * 2^(exp - 191)
+    int factorIdx = 0;
+    long exp = 0;
+    for (int level = 0; level < 4; level++) {
+      final int i = (int)(absK >>> (8 * level)) & 0xFF;
+      if (i == 0) continue;                   // 10^0, nothing to multiply by
+      final int idx = (256 * level + i) * 4;  // The entry: exponent, 3 words of mantissa
+      if (factor == null) {                   // The first non-trivial entry
+        factor = table;
+        factorIdx = idx + 1;
+        exp = table[idx];
+      } else {
+        exp += table[idx] + UnsignedOps.multiply192(factor, factorIdx, table, idx + 1, power);
+        factor = power;
+        factorIdx = 0;
       }
-
-    for (int i = 11; i > 0; i--) { // Carry higher bits of the product to the lower bits of the next word
-      product[i - 1] += product[i] >>> 32;
-      product[i] &= LOWER_32_BITS;
     }
 
-    return product;
-  } // private static long[] multUnpacked6x32bydPacked(long[] factor1, long[] factor2, long[] product) {
+    if (factor == null)                       // k == 0
+      return 0;
+    return exp + UnsignedOps.multiply192(mant, 0, factor, factorIdx, mant);
+  } // private long multiplyByPowerOfTen(long k) {
 
+  /*
+   * Rounding. The error of the computed product comes from the truncation of N to 192 bits and of the products
+   * (downwards), from the rounding of the table entries (either way), and from rounding the decimal digits
+   * to MAX_MANTISSA_LENGTH (either way, negligible); it's less than 8 units of the least significant bit
+   * of the 192-bit product, i.e. less than 8 * 2^-63 = ~8.7e-19 ulp of the result.
+   * The value gets rounded up if the discarded part is greater than or equal to (1/2 - DELTA) ulp,
+   * where DELTA = 2^-58 ulp (~3.5e-18 ulp), so that exact halves are always rounded up,
+   * while the values that are below halves by more than 1e-17 ulp (as the documentation of the assign(String) states)
+   * are always rounded down (the values below halves by less than DELTA + error, ~4.3e-18 ulp, may get rounded up).
+   * The rounding decision uses the higher ROUNDING_BITS bits of the discarded part:
+   * the condition above is equivalent to (these bits) >= 2^57 - 1
+   */
+  private static final int ROUNDING_BITS = 58;
+  private static final long ROUNDING_THRESHOLD = (1L << ROUNDING_BITS - 1) - 1;
 
   /**
-   * Fills the mantissa of the owner with the higher 128 bits of the buffer
-   * @param mantissa a buffer containing unpacked mantissa (n longs, where only lower 32 bits of each word are used)
+   * Assigns the value {@code mant * 2^(exp2 - EXPONENT_BIAS - 191)} to the owner, rounding the mantissa to 128 bits
+   * (plus the implicit unity)
+   * @param exp2 the biased binary exponent, positive
    */
-  private void fillOwnerMantissaFrom(long[] mantissa) {
-    owner.mantHi = (mantissa[0]   << 32) + mantissa[1];
-    owner.mantLo = (mantissa[2]   << 32) + mantissa[3];
-  } // private static void fillOwnerMantissaFrom(long[] mantissa) {
+  private void assignNormal(long exp2) {
+    final long s2 = mant[0], s1 = mant[1], s0 = mant[2];
+    long mantHi = s2 << 1 | s1 >>> 63;          // The highest bit of s2 is the implicit unity
+    long mantLo = s1 << 1 | s0 >>> 63;
+    final long roundingBits = (s0 & ~HIGH_BIT) >>> (63 - ROUNDING_BITS);  // 63 discarded bits
+    if (roundingBits >= ROUNDING_THRESHOLD && ++mantLo == 0 && ++mantHi == 0)
+      exp2++;                                   // 1.11..11 got rounded up to 10.00..00
 
-  /***
-   * Makes sure that the (unpacked) mantissa is normalized,
-   * i.e. buff[0] contains 1 in bit 32 (the implied integer part) and higher 32 of mantissa in bits 31..0,
-   * and buff[1]..buff[4] contain other 96 bits of mantissa in their lower halves:
-   * <pre>0x0000_0001_XXXX_XXXXL, 0x0000_0000_XXXX_XXXXL...</pre>
-   * If necessary, divides the mantissa by appropriate power of 2 to make it normal.
-   * @param mantissa a buffer containing unpacked mantissa
-   * @return if the mantissa was not normal initially, a correction that should be added to the result's exponent, or 0 otherwise
-   */
-  private static int normalizeMant(long[] mantissa) {
-    final int expCorr = 31 - Long.numberOfLeadingZeros(mantissa[0]);
-    if (expCorr != 0)
-      divBuffByPower2(mantissa, expCorr);
-    return expCorr;
-  } // private static int normalizeMant(long[] mantissa) {
-
-  /**
-   * Rounds up the contents of the unpacked buffer to 128 bits
-   * by adding unity one bit lower than the lowest of these 128 bits.
-   * If carry propagates up to bit 33 of buff[0], shifts the buffer rightwards
-   * to keep it normalized.
-   * @param mantissa the buffer to get rounded
-   * @return 1 if the buffer was shifted, 0 otherwise
-   */
-  private static int roundUp(long[] mantissa) {
-    // due to the limited precision of the power of 2, a number with exactly half LSB in its mantissa
-    // (i.e that would have 0x8000_0000_0000_0000L in bits 128..191 if it were computed precisely),
-    // after multiplication by this power of 2, may get erroneous bits 185..191 (counting from the MSB),
-    // taking a value from
-    // 0xXXXX_XXXX_XXXX_XXXXL 0xXXXX_XXXX_XXXX_XXXXL 0x7FFF_FFFF_FFFF_FFD8L.
-    // to
-    // 0xXXXX_XXXX_XXXX_XXXXL 0xXXXX_XXXX_XXXX_XXXXL 0x8000_0000_0000_0014L, or something alike.
-    // To round it up, we first add
-    // 0x0000_0000_0000_0000L 0x0000_0000_0000_0000L 0x0000_0000_0000_0028L, to turn it into
-    // 0xXXXX_XXXX_XXXX_XXXXL 0xXXXX_XXXX_XXXX_XXXXL 0x8000_0000_0000_00XXL,
-    // and then add
-    // 0x0000_0000_0000_0000L 0x0000_0000_0000_0000L 0x8000_0000_0000_0000L, to provide carry to higher bits.
-
-  addToBuff(mantissa, 5, 100);               // to compensate possible inaccuracy
-  addToBuff(mantissa, 4, 0x8000_0000L);               // round-up, if bits 128..159 >= 0x8000_0000L
-  if ((mantissa[0] & (HIGHER_32_BITS << 1)) != 0) {   // carry's got propagated beyond the highest bit
-    divBuffByPower2(mantissa, 1);
-    return 1;
-  }
-  return 0;
-  } // private static int roundUp(long[] mantissa) {
-
-  /**
-   * Divides the contents of the buffer by 2^exp2<br>
-   * (shifts the buffer rightwards by exp2 if the exp2 is positive, and leftwards if it's negative),
-   * keeping it unpacked (only lower 32 bits of each element are used, except the buff[0]
-   * whose higher half is intended to contain integer part)
-   * @param buffer the buffer to divide
-   * @param exp2 the exponent of the power of two to divide by, expected to be
-   */
-  private static void divBuffByPower2(long[] buffer, int exp2) {
-    final int maxIdx = buffer.length - 1;
-    final int backShift = 32 - Math.abs(exp2);
-
-    if (exp2 > 0) { // Shift to the right
-      for (int i = maxIdx; i > 0; i--)
-        buffer[i] =   (buffer[i] >>> exp2)
-                      | ((buffer[i - 1] << backShift) & LOWER_32_BITS);
-      buffer[0] = (buffer[0] >>> exp2) ;    // Preserve the high half of buff[0]
-    } else if (exp2 < 0) { // Shift to the left
-      exp2 = -exp2;
-      buffer[0] =   (buffer[0] << exp2) | (buffer[1] >> backShift); // Preserve the high half of buff[0]
-      for (int i = 1; i < maxIdx; i++)
-        buffer[i] =   ((buffer[i] << exp2) & LOWER_32_BITS)
-                      | (buffer[i + 1] >> backShift);
-      buffer[maxIdx] = (buffer[maxIdx] << exp2) & LOWER_32_BITS;
+    if (exp2 > EXPONENT_OF_MAX_VALUE) {         // Infinity
+      owner.assignInfinity(false);
+      return;
     }
-  } // private static void divBuffByPower2(long[] buffer, int exp2) {
+    owner.exponent = (int)exp2;
+    owner.mantHi = mantHi;
+    owner.mantLo = mantLo;
+  } // private void assignNormal(long exp2) {
 
   /**
-   * Adds the summand to the idx'th word of the unpacked value stored in the buffer
-   * and propagates carry as necessary
-   * @param buff the buffer to add the summand to
-   * @param idx  the index of the element to which the summand is to be added
-   * @param summand the summand to add to the idx'th element of the buffer
+   * Assigns the subnormal value {@code mant * 2^(exp2 - EXPONENT_BIAS - 191)} to the owner,
+   * shifting the mantissa to the right as needed for a subnormal value and rounding it.
+   * The result may be 0 or {@code MIN_NORMAL}, depending on the rounding.
+   * @param exp2 the biased binary exponent, not positive
    */
-  private static void addToBuff(long[] buff, int idx, long summand) {
-    final int maxIdx = idx;
-    buff[maxIdx] += summand;                         // Big-endian, the lowest word
-    for (int i = maxIdx; i > 0; i--) {              // from the lowest word upwards, except the highest
-      if ((buff[i] & HIGHER_32_BITS) != 0) {
-        buff[i] &= LOWER_32_BITS;
-        buff[i-1]++;
-      } else break;
+  private void assignSubnormal(long exp2) {
+    // A subnormal value is mantissa * 2^(1 - EXPONENT_BIAS - 128), so the mantissa is mant >> (64 - exp2)
+    final long shift = 64 - exp2;
+    if (shift >= 192 + ROUNDING_BITS) {         // Far below MIN_VALUE / 2
+      owner.assignZero(false);
+      return;
     }
-  } // private static void addToBuff(long[] buff, int idx, long summand) {
+    final int sh = (int)shift;
+    long mantLo = bitsOfMant(sh);
+    long mantHi = bitsOfMant(sh + 64);
+    int exponent = 0;
+    final long roundingBits = bitsOfMant(sh - ROUNDING_BITS) & ((1L << ROUNDING_BITS) - 1);
+    if (roundingBits >= ROUNDING_THRESHOLD && ++mantLo == 0 && ++mantHi == 0)
+      exponent = 1;                             // Rounded up to MIN_NORMAL
+
+    owner.exponent = exponent;
+    owner.mantHi = mantHi;
+    owner.mantLo = mantLo;
+  } // private void assignSubnormal(long exp2) {
+
+  /**
+   * Returns 64 bits of {@link #mant} (as a 192-bit number, padded with zeros above), starting from the given bit
+   * @param lowBit the number of the lowest bit to return, {@code >= 0}
+   */
+  private long bitsOfMant(int lowBit) {
+    final int wordIdx = lowBit >>> 6, shift = lowBit & 63;
+    final long lower = wordOfMant(wordIdx);
+    return shift == 0 ? lower : lower >>> shift | wordOfMant(wordIdx + 1) << (64 - shift);
+  } // private long bitsOfMant(int lowBit) {
+
+  /** Returns the given word of {@link #mant}, counting from the least significant (0), or 0 beyond the mantissa */
+  private long wordOfMant(int wordIdx) {
+    return wordIdx < 3 ? mant[2 - wordIdx] : 0;
+  } // private long wordOfMant(int wordIdx) {
 
 } // final class StringParser

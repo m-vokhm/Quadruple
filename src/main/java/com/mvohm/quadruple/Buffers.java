@@ -51,7 +51,6 @@ final class Buffers {
 
     final long[]  BUFFER_6x32_A       = new long[6];
     final long[]  BUFFER_6x32_B       = new long[6];
-    final long[]  BUFFER_6x32_C       = new long[6];
 
     final long[]  BUFFER_10x32_A      = new long[10];
     final int[]   BUFFER_10x32_A_INT  = new int[10];
