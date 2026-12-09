@@ -4,6 +4,8 @@ import static com.mvohm.quadruple.testutil.QuadAssert.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Locale;
+
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,25 @@ public class StringParsingTest {
   void shouldRejectNull() {
     assertThatThrownBy(() -> new Quadruple((String)null)).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> new Quadruple(1).assign((String)null)).isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void shouldIgnoreLeadingZerosOfExponent() {    // Before 1.2.3, more than 18 digits with leading zeros gave Infinity or 0
+    assertThat(new Quadruple("1e+0000000000000000000005")).isEqualTo(new Quadruple(100_000));
+    assertThat(new Quadruple("1e-0000000000000000000001")).isEqualTo(new Quadruple("0.1"));
+  }
+
+  @Test
+  void shouldNotDependOnDefaultLocale() {        // Before 1.2.3, "INFINITY" was rejected with the Turkish locale
+    final Locale saved = Locale.getDefault();
+    try {
+      Locale.setDefault(Locale.forLanguageTag("tr"));
+      assertThat(new Quadruple("INFINITY")).isEqualTo(Quadruple.POSITIVE_INFINITY);
+      assertThat(new Quadruple("MIN_VALUE")).isEqualTo(Quadruple.MIN_VALUE);
+      assertThat(new Quadruple("1E5")).isEqualTo(new Quadruple(100_000));
+    } finally {
+      Locale.setDefault(saved);
+    }
   }
 
   @Disabled("BUG-18: a sign before a designation of a special value (except INFINITY) is not accepted,"

@@ -35,10 +35,6 @@ import static com.mvohm.quadruple.Quadruple.POSITIVE_INFINITY;
 import static com.mvohm.quadruple.Conversions.log2;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * A class that parses a string containing a numeric value and sets the fields of its {@code Quadruple} owner accordingly.
@@ -48,163 +44,52 @@ final class StringParser {
 
   static final ThreadLocal<StringParser> parser = ThreadLocal.withInitial(StringParser::new);
 
-  /** A pattern used to strip leading zeroes from integer numbers */
-  private static final Pattern LEADING_ZEROES_PTRN = Pattern.compile("(^0+)(\\d*)");
-
   /** The maximum number of digits in the mantissa that are taken into account */
   private static final int MAX_MANTISSA_LENGTH  = 59;  // 2^192 = 6.277e57, so the 58-th digit after point may affect the result
 
+  /**
+   * The explicit decimal exponent is not accumulated beyond this value. It's far beyond the range of exponents,
+   * and still can't overflow when the position of the decimal point (an {@code int}) is added to it.
+   */
+  private static final long EXP10_SATURATION = 1_000_000_000_000L;
+
+  /**
+   * Designations of special values (in lower case, compared ignoring case)
+   * recognized by {@link StringParser#parse(String, Quadruple)}, and the respective values in {@link #CONST_VALUES}
+   */
+  private static final String[] CONST_NAMES = {
+    "quadruple.min_value",          "min_value",
+    "quadruple.max_value",          "max_value",
+    "quadruple.min_normal",         "min_normal",
+    "quadruple.nan",                "nan",
+    "quadruple.negative_infinity",  "negative_infinity",  "-infinity",
+    "quadruple.positive_infinity",  "positive_infinity",  "infinity",   "+infinity",
+  };
+
+  private static final Quadruple[] CONST_VALUES = {
+    MIN_VALUE,                      MIN_VALUE,
+    MAX_VALUE,                      MAX_VALUE,
+    MIN_NORMAL,                     MIN_NORMAL,
+    NaN,                            NaN,
+    NEGATIVE_INFINITY,              NEGATIVE_INFINITY,    NEGATIVE_INFINITY,
+    POSITIVE_INFINITY,              POSITIVE_INFINITY,    POSITIVE_INFINITY, POSITIVE_INFINITY,
+  };
+
   Quadruple owner;
 
+  // The parts of the number being parsed, set by decompose()
+
+  /** Sign flag ({@code true} for negatives) */
+  private boolean negative;
   /**
-   * A mapping of string designations of special values,
-   * used by {@link StringParser#parse(String, Quadruple)}
+   * Significant digits of the mantissa (values 0..9), starting from the first non-zero one.
+   * Only the first {@code MAX_MANTISSA_LENGTH + 1} digits are stored, the last of them is used for rounding only
    */
-  @SuppressWarnings("serial")
-  private static final Map<String, Quadruple> QUADRUPLE_CONSTS = new HashMap<>() {{
-    put("quadruple.min_value",           MIN_VALUE);
-    put("min_value",                     MIN_VALUE);
-    put("quadruple.max_value",           MAX_VALUE);
-    put("max_value",                     MAX_VALUE);
-    put("quadruple.min_normal",          MIN_NORMAL);
-    put("min_normal",                    MIN_NORMAL);
-    put("quadruple.nan",                 NaN);
-    put("nan",                           NaN);
-    put("quadruple.negative_infinity",   NEGATIVE_INFINITY);
-    put("negative_infinity",             NEGATIVE_INFINITY);
-    put("-infinity",                     NEGATIVE_INFINITY);
-    put("quadruple.positive_infinity",   POSITIVE_INFINITY);
-    put("positive_infinity",             POSITIVE_INFINITY);
-    put("infinity",                      POSITIVE_INFINITY);
-    put("+infinity",                     POSITIVE_INFINITY);
-  }};
-
-  /**
-   * A decomposer and container to extract and store the parts of the string representing a number.
-   * Its fields are set by the {@link #decompose(String)} method and used to build a Quadruple value
-   * @author misa
-   */
-  private static class NumberParts {
-
-    /** Decimal exponent of the number  */
-    private long exp10;
-    /** Sign flag ({@code true} for negatives) */
-    private boolean negative;
-    /** Mantissa without the dot and leading/trailing zeros */
-    private String mantStr;
-    /** exponent correction, derived from mantissa */
-    private int expCorrection;
-
-
-    private String sourceStr;
-
-    private static final Pattern FP_STRING_PTRN = Pattern.compile(
-        "^(\\+|-)?((\\d*\\.)?(\\d*))(e(\\+|-)?0*(\\d+))?$", // 19.11.29 17:37:04 Enable any number of zeroes before exponent
-        Pattern.CASE_INSENSITIVE);
-
-    /**
-     * Decomposes an input string containing a floating-point number
-     * into parts (sign, mantissa, exponent, and necessary exponent correction depending on the mantissa)
-     * and sets appropriately the inner fields to be used by subsequent processing
-     * @param source the source String
-     * @return the reference of this instance
-     */
-    private NumberParts decompose(String source) {
-      this.sourceStr = source;
-
-      final Matcher m = FP_STRING_PTRN.matcher(source);         //   "^(\\+|-)?((\\d*\\.)?(\\d+))(e(\\+|-)?(\\d+))?$"
-      if (!m.find())
-        throw new NumberFormatException("Invalid number: '"+source+"'");
-
-      final boolean negative        = ("-".equals(m.group(1)));
-      final String expString        = m.group(5);
-      final String intPartString    = m.group(3);
-      final String fractPartString  = m.group(4);
-
-      this.negative = negative;
-      exp10 = extractExp10(expString);
-      expCorrection = buildMantString(intPartString, fractPartString ); // and exp correction
-
-      return this;
-    } // NumberParts.decompose(String source) {
-
-    /**
-     * Builds a String containing the mantissa of the floating-point number being parsed
-     * as a string of digits without trailing or leading zeros.
-     * Finds the exponent correction depending on the point position and the number of leading zeroes.
-     * @param intPartString the integer part of the mantissa, (m.b. including the dot)
-     * @param fractPartString the integer part of the mantissa
-     */
-    private int buildMantString(String intPartString, String fractPartString) {
-      int expCorrection = uniteMantString(intPartString, fractPartString);
-
-      final Matcher m2 = LEADING_ZEROES_PTRN.matcher(mantStr);     // Strip leading zeroes
-      if (m2.find()) {
-        mantStr = m2.group(2);
-        expCorrection -= m2.group(1).length();                     // - number of leading zeroes stripped
-      }
-      mantStr = mantStr.replaceFirst("0*$", "");            // Strip trailing zeroes
-      return expCorrection;
-    } // NumberParts.findMantString(String intPartString, String fractPartString) {
-
-    /**
-     * Unites the integer part of the mantissa with the fractional part and computes
-     * necessary exponent correction that depends on the position of the decimal point
-     * @param intPartString the integer part of the mantissa, may be null for empty mantissa (e.g. "e123"), or consist of only "."
-     * @param fractPartString the fractional part of the mantissa, may be empty for e.g. "33.e5"
-     * @return the exponent correction to be added to the explicitely expressed number's exponent
-     */
-    private int uniteMantString(String intPartString, String fractPartString) {
-      if (intPartString == null) {
-        intPartString = fractPartString;
-        fractPartString = "";
-      }
-
-      intPartString = intPartString.replaceFirst("\\.$", "");
-      if (intPartString.isEmpty() && fractPartString.isEmpty())
-        throw new NumberFormatException("Invalid number: "+sourceStr);
-
-      mantStr = intPartString + fractPartString;      // mantissa as a string
-      return intPartString.length() - 1;              // 10.0 = 1e1, 1.0 = 1e0, 0.1 = 1e-1 etc;
-    } // private int NumberParts.uniteMantString( String intPartString, String fractPartString) {
-
-    private static final Pattern EXP_STR_PTRN = Pattern.compile("e(\\+|-)?(\\d+)");
-
-    /**
-     * Extracts a long value of the exponent from a substring
-     * containing the exponent of the floating-point number being parsed,
-     * e.g. "e+646456993"
-     * @param expString substring containing the exponent, may be null if the number is in decimal format (without exponent)
-     * @return numeric exponent value
-     */
-    private static long extractExp10(String expString) {
-      long exp10 = 0;
-      if (expString != null) {
-        final Matcher m = EXP_STR_PTRN.matcher(expString); // It will surely find, otherwise it couldn't get here
-        if (m.find()) {
-          exp10 = parseLong(m.group(2));
-          if ("-".equals(m.group(1))) exp10 = -exp10;
-        }
-      }
-      return exp10;
-    } // private static long NumberParts.extractExp10(String expString) {
-
-    /**
-     * Parses a String containing an unsigned long number.
-     * For values greater than   999_999_999_999_999_999 (1e18-1) returns {@code Long.MAX_VALUE / 2},
-     * which is far beyond the range of exponents, and still can't overflow when the correction
-     * for the position of the decimal point (an {@code int}) is added to it.
-     * @param longString string representation of a number
-     * @return a long value represented by the longString
-     */
-    private static long parseLong(String longString) {
-      if (longString.length() > 18) return Long.MAX_VALUE / 2;
-      return Long.parseLong(longString);
-    }
-
-  } // private static class NumberParts {
-
-  final NumberParts PARTS = new NumberParts();
+  private final byte[] digits = new byte[MAX_MANTISSA_LENGTH + 1];
+  /** The number of the stored significant digits without trailing zeros, 0 if the mantissa is zero */
+  private int digitCount;
+  /** The decimal exponent of the first significant digit, e.g. 2 for 123.4e0 and -3 for 0.00123e0 */
+  private long exp10;
 
   /**
    * Parses a string containing a floating-point number and sets the fields
@@ -216,102 +101,205 @@ final class StringParser {
    * @return the <b>owner</b> with the values of the fields modified to correspond to the value presented by the <b>source</b>
    */
   Quadruple parse(String source, Quadruple owner) {
-    source = source.trim().toLowerCase();
+    int start = 0, end = source.length();                         // NullPointerException for null, as declared
+    while (start < end && source.charAt(start) <= ' ') start++;   // Skip leading and trailing whitespace
+    while (end > start && source.charAt(end - 1) <= ' ') end--;   // the same way as String.trim() does
 
-    final Quadruple qConst = QUADRUPLE_CONSTS.get(source);   // Is it one of the standard constants -- NaN, Infinity etc.?
-    if (qConst != null)                                // Yes
-      return owner.assign(qConst);                    // respective Quadruple value
+    final Quadruple qConst = findConstant(source, start, end);    // Is it one of the standard constants -- NaN, Infinity etc.?
+    if (qConst != null)                                           // Yes
+      return owner.assign(qConst);                                // respective Quadruple value
 
-    source = source.replaceAll("\\_", "");            // Separator '_' is allowed in numbers
     this.owner = owner;
-    buildQuadruple(PARTS.decompose(source));          // Parse and set the owner's fields
+    decompose(source, start, end);                                // Parse and set the owner's fields
+    buildQuadruple();
     return owner;
-  }
+  } // Quadruple parse(String source, Quadruple owner) {
 
   /**
-   * Builds a quadruple value based on the parts of the decimal floating-point number.
+   * Checks whether the part of the source string between {@code start} and {@code end}
+   * is one of the designations of special values, ignoring case (only ASCII letters are considered)
+   * @return the respective value, or {@code null} if it's not a designation of a special value
+   */
+  private static Quadruple findConstant(String source, int start, int end) {
+    for (int i = 0; i < CONST_NAMES.length; i++)
+      if (equalsIgnoringCase(CONST_NAMES[i], source, start, end))
+        return CONST_VALUES[i];
+    return null;
+  } // private static Quadruple findConstant(String source, int start, int end) {
+
+  /**
+   * Compares the part of the source string with a lower-case name, converting ASCII upper-case letters to lower case
+   * (unlike {@code String.toLowerCase()}, independent of the default locale)
+   */
+  private static boolean equalsIgnoringCase(String lowerCaseName, String source, int start, int end) {
+    if (lowerCaseName.length() != end - start)
+      return false;
+    for (int i = start; i < end; i++) {
+      char c = source.charAt(i);
+      if (c >= 'A' && c <= 'Z')
+        c += 'a' - 'A';
+      if (c != lowerCaseName.charAt(i - start))
+        return false;
+    }
+    return true;
+  } // private static boolean equalsIgnoringCase(String lowerCaseName, String source, int start, int end) {
+
+  /**
+   * Decomposes the part of the source string between {@code start} and {@code end},
+   * containing a floating-point number, into parts, and sets the fields
+   * {@link #negative}, {@link #digits}, {@link #digitCount}, and {@link #exp10}.<br>
+   * The syntax is {@code [+|-] digits [. [digits]] [e|E [+|-] digits]}, or {@code [+|-] . digits [e|E [+|-] digits]};
+   * underscores ({@code '_'}) are allowed anywhere and ignored.
+   * @param source the source string, also used in the message of the exception
+   * @throws NumberFormatException if the string does not contain a valid number
+   */
+  private void decompose(String source, int start, int end) {
+    int pos = skipUnderscores(source, start, end);
+    negative = false;
+    if (pos < end && (source.charAt(pos) == '+' || source.charAt(pos) == '-'))
+      negative = source.charAt(pos++) == '-';
+
+    digitCount = 0;
+    int sigDigits = 0;            // significant digits found (from the first non-zero one), may exceed digits.length
+    int intDigits = 0;            // significant digits before the point
+    int fractZeros = 0;           // zeros after the point before the first significant digit
+    boolean hasDigits = false, hasPoint = false;
+
+    for (; pos < end; pos++) {
+      final char c = source.charAt(pos);
+      if (c >= '0' && c <= '9') {
+        hasDigits = true;
+        if (sigDigits == 0 && c == '0') {     // A leading zero
+          if (hasPoint) fractZeros++;
+          continue;
+        }
+        if (sigDigits < digits.length) {
+          digits[sigDigits] = (byte)(c - '0');
+          if (c != '0') digitCount = sigDigits + 1;  // Trailing zeros are not counted
+        }
+        sigDigits++;
+        if (!hasPoint) intDigits++;
+      } else if (c == '.' && !hasPoint) {
+        hasPoint = true;
+      } else if (c == 'e' || c == 'E') {
+        break;
+      } else if (c != '_') {
+        throw invalidNumber(source);
+      }
+    }
+
+    if (!hasDigits)
+      throw invalidNumber(source);
+    exp10 = (long)intDigits - fractZeros - 1;   // 123.4 -> 2, 0.00123 -> -3 (at least one of the two is zero)
+    if (pos < end)                              // pos points to 'e'
+      exp10 += parseExponent(source, pos + 1, end);
+  } // private void decompose(String source, int start, int end) {
+
+  /**
+   * Parses the exponent of the number (the part after 'e'), with optional sign.
+   * The magnitude is not accumulated beyond {@link #EXP10_SATURATION}, which is far beyond the range of exponents.
+   * @return the value of the exponent
+   * @throws NumberFormatException if the exponent is not a valid integer number
+   */
+  private static long parseExponent(String source, int pos, int end) {
+    pos = skipUnderscores(source, pos, end);
+    boolean negativeExp = false;
+    if (pos < end && (source.charAt(pos) == '+' || source.charAt(pos) == '-'))
+      negativeExp = source.charAt(pos++) == '-';
+
+    long exp = 0;
+    boolean hasDigits = false;
+    for (; pos < end; pos++) {
+      final char c = source.charAt(pos);
+      if (c >= '0' && c <= '9') {
+        hasDigits = true;
+        if (exp < EXP10_SATURATION)
+          exp = exp * 10 + (c - '0');
+      } else if (c != '_') {
+        throw invalidNumber(source);
+      }
+    }
+
+    if (!hasDigits)
+      throw invalidNumber(source);
+    return negativeExp ? -exp : exp;
+  } // private static long parseExponent(String source, int pos, int end) {
+
+  /** Returns the position of the first character other than '_', starting from {@code pos}, or {@code end} */
+  private static int skipUnderscores(String source, int pos, int end) {
+    while (pos < end && source.charAt(pos) == '_') pos++;
+    return pos;
+  } // private static int skipUnderscores(String source, int pos, int end) {
+
+  private static NumberFormatException invalidNumber(String source) {
+    return new NumberFormatException("Invalid number: '" + source + "'");
+  } // private static NumberFormatException invalidNumber(String source) {
+
+  /**
+   * Builds a quadruple value based on the parts of the decimal floating-point number found by {@link #decompose}.
    * Puts the value into the owner's fields
    * <br>uses static arrays
    * <b><i>BUFFER_4x64_B, BUFFER_6x32_A, BUFFER_6x32_B, BUFFER_6x32_C, BUFFER_12x32</i></b>,
-   * @param parts contains parts of the parsed number -- integer and fractional parts of the decimal mantissa, exponent, and sign.
    */
-  private void buildQuadruple(NumberParts parts) {
-    final long[] buff6x32c = Buffers.threadLocalBuffers.get().BUFFER_6x32_C;   // BUFFER_6x32_A;
-
-    owner.negative = parts.negative;
-    long exp10 = parts.exp10;                         // Explicitely expressed exponent
-    final int exp10Corr = parseMantissa(parts, buff6x32c);  // Finds numeric value of the decimal mantissa
-                                                            // and puts it into buff_6x32_C. Returns necessary exponent correction
-    if (exp10Corr == 0 && Buffers.isEmpty(buff6x32c)) {       // Mantissa == 0?
+  private void buildQuadruple() {
+    owner.negative = negative;
+    if (digitCount == 0) {                            // Mantissa == 0?
       owner.assignZero(false);                        // value = 0
       return;
     }
 
-    exp10 += exp10Corr; // takes account of the point position in the mant string
-                        // and possible carry as a result of round-up (like 9.99e1 -> 1.0e2)
+    final long[] buff6x32c = Buffers.threadLocalBuffers.get().BUFFER_6x32_C;
+    final long exp10 = this.exp10 + parseMantissa(buff6x32c);  // Finds numeric value of the decimal mantissa and puts it
+                                                               // into buff_6x32_C. Rounding may require exponent correction
+                                                               // (like 9.99e1 -> 1.0e2)
 
     if (exceedsAcceptableExponentRange(exp10)) return;  // exp10 < MIN_EXP10 or exp10 > MAX_EXP10. Assigns corresponding value to the owner in this case.
 
     final long exp2 = findBinaryExponent(exp10, buff6x32c);
     findBinaryMantissa((int)exp10, exp2, buff6x32c);  // Finds binary mantissa and possible exponent correction. Fills the owner's fields.
-  } // private static void buildQuadruple(NumberParts parts) {
+  } // private void buildQuadruple() {
 
   /**
    * Finds the numeric value of the normalized decimal mantissa
    * in "quasidecimal" format ( M * 2^192 / 10, so that 1.0 becomes 0x19..99, and 9.99..99 becomes 0xFF..FF)
    * and puts it into the given buffer.
-   * Finds and returns the exponent correction to be added to the number's exponent
-   * (depending on the position of the decimal point in the original mantissa and possible rounding up), so that
-   * 0.123 corresponds to expCorr == -1,  1.23 to expCorr == 0, and 123000.0 to expCorr = 5.
-   * @param parts a {@code NumberParts} instance containing the parts of the number
+   * The digits beyond {@code MAX_MANTISSA_LENGTH} are rounded off (half-up, by the first digit dropped).
    * @param buffer a buffer to put the numeric value to
-   * @return exponent correction to be added to the parsed number's exponent
-  /**/
-  private static int parseMantissa(NumberParts parts, long[] buffer) {
-    if (parts.mantStr.isEmpty()) { // There's nothing but zeroes
-      Arrays.fill(buffer, 0);
-      return 0;
-    } else { // find numeric value of the mantissa
-      // Rounding may result in additional exponent correction
-      return parseMantString(parts.mantStr, buffer) + parts.expCorrection;
-    }
-  } // private static void parseMantissa(NumberParts parts, long[] buffer) {
-
-  /** Parses the given String, containing a long decimal number,
-   * and sets its numeric 192-bit value in the given buffer.
-   * May require to increment exponent if (10^n) - 1 ( == 99..99) gets rounded up to 10^n ( == 100..00),
-   * returns 1 in such case, otherwise returns 1.
-   * @param mantStr a String containing the decimal number to be parsed
-   * @param buffer a buffer to put the found value to
-   * @return exponent correction to be added to the explicit exponent of the number
+   * @return exponent correction to be added to the number's exponent:
+   * 1 if 99..99 got rounded up to 100..00, 0 otherwise
    */
-  private static int parseMantString(String mantStr, long[] buffer) { //
+  private int parseMantissa(long[] buffer) {
+    int count = digitCount;
     int expCorr = 0;
-    final StringBuilder sb = new StringBuilder(mantStr);
-    // Limit the string length to avoid unnecessary fuss
-    if (sb.length() > MAX_MANTISSA_LENGTH) { // Strip extra digits that can't affect the result
-      final boolean carry = sb.charAt(MAX_MANTISSA_LENGTH) >= '5'; // The highest digit to be truncated
-      sb.delete(MAX_MANTISSA_LENGTH, sb.length());
-      if (carry)                           // Round-up: add carry
-        expCorr += Formatter.addCarry(sb); // May add an extra digit in front of it (99..99 -> 100)
+    if (count > MAX_MANTISSA_LENGTH) {    // Strip extra digits that can't affect the result
+      count = MAX_MANTISSA_LENGTH;
+      if (digits[count] >= 5)             // The highest digit to be truncated
+        expCorr = addCarry(count);        // Round-up
     }
-    findNumericMantValue(sb, buffer);
-    return expCorr;
-  } // private static int parseMantString(String mantStr, long[] buffer) {
 
-  /**
-   * Converts a string of digits to a 192-bit "quasidecimal" numeric value
-   * @param sb a StringBuilder containing the digits of the mantissa
-   * @param buffer a buffer to put the found value to
-   */
-  private static void findNumericMantValue(StringBuilder sb, long[] buffer) {
-    assert buffer.length == 6: "findMantValue(): buffer length must be 6";
     Arrays.fill(buffer, 0);
-    for (int i = sb.length() - 1; i >= 0; i--) { // digits, starting from the last
-      buffer[0] |= (long)Character.digit(sb.charAt(i), 10) << 32;
+    for (int i = count - 1; i >= 0; i--) { // digits, starting from the last
+      buffer[0] |= (long)digits[i] << 32;
       Buffers.divBuffBy10(buffer);
     }
-  } // private static void findNumericMantValue(StringBuilder sb, long[] buffer) {
+    return expCorr;
+  } // private int parseMantissa(long[] buffer) {
+
+  /**
+   * Adds 1 to the lowest of the first {@code count} digits, propagating carry as needed
+   * @return 1 if all the digits were 9s and the result became 100..00 (with the same number of digits), 0 otherwise
+   */
+  private int addCarry(int count) {
+    for (int i = count - 1; i >= 0; i--) {  // starting with the lowest digit
+      if (digits[i] < 9) {
+        digits[i]++;
+        return 0;
+      }
+      digits[i] = 0;                        // 9 turns to 0, carry goes to the next higher digit
+    }
+    digits[0] = 1;                          // 99..99 -> 100..00
+    return 1;
+  } // private int addCarry(int count) {
 
   /**
    * Checks that the decimal exponent value doesn't exceed the possible range.<br>
