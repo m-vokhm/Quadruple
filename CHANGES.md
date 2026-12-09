@@ -3,6 +3,20 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.2.3 (unreleased)
+
+Faster conversions between strings and `Quadruple`; no changes in the API or in the syntax of strings.
+
+- Parsing strings (`Quadruple(String)`, `assign(String)`) is about 10 times faster and allocates no memory.
+  The string is now analyzed in a single pass without regular expressions, and the decimal value is converted
+  to binary with a table of powers of ten. The results stay within the documented accuracy and are closer
+  to the correctly rounded values: the values below the midpoint between two adjacent `Quadruple` values
+  by less than 1e-17 ulp may still be rounded up, but now only those closer to it than ~3.5e-18 ulp (formerly ~8e-18).
+  The message of the `NumberFormatException` now quotes the string as it was passed.
+- `toString()` is about 5 times faster and allocates about a third of the memory it used to.
+  Values that are exactly halfway between two 40-digit decimals are now always rounded up, as documented
+  (formerly some of them were rounded down); otherwise the results are the same.
+
 ## 1.2.2 (2026-12)
 
 Internal refactoring: no changes in the behavior, the results or the speed.
