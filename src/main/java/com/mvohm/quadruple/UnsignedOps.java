@@ -1,0 +1,123 @@
+/*
+
+ Copyright 2021 M.Vokhmentsev
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+
+*/
+
+package com.mvohm.quadruple;
+
+/**
+ * Unsigned arithmetic on multi-word values made of 64-bit words.
+ * Multi-word values are stored in arrays, most significant word first.
+ */
+final class UnsignedOps {
+
+  private UnsignedOps() {}
+
+  /**
+   * Returns the higher 64 bits of the unsigned 128-bit product of two unsigned 64-bit values
+   * (the same as {@code Math.unsignedMultiplyHigh()} of Java 18+)
+   */
+  static long unsignedMultiplyHigh(long x, long y) {
+    return Math.multiplyHigh(x, y) + ((x >> 63) & y) + ((y >> 63) & x);
+  } // static long unsignedMultiplyHigh(long x, long y) {
+
+  /**
+   * Returns the carry (0 or 1) out of the unsigned addition {@code sum = x + y}
+   * @param x the first summand
+   * @param y the second summand
+   * @param sum {@code x + y}
+   */
+  static long carry(long x, long y, long sum) {
+    return ((x & y) | ((x | y) & ~sum)) >>> 63;
+  } // static long carry(long x, long y, long sum) {
+
+  /**
+   * Multiplies two normalized unsigned 192-bit values (with the most significant bit set),
+   * each taken as 3 words starting at the given index of the given array, and puts
+   * the higher 192 bits of the normalized product into {@code product[0..2]}.
+   * The lower bits of the product are discarded (truncated).<br>
+   * If the factors are {@code A * 2^-191} and {@code B * 2^-191} (values in {@code [1, 2)}),
+   * the product is {@code P * 2^(-191 + r)}, where {@code P} is the result put into {@code product}
+   * and {@code r} is the returned value.
+   * @param a the array containing the first factor
+   * @param ai the index of the most significant word of the first factor
+   * @param b the array containing the second factor
+   * @param bi the index of the most significant word of the second factor
+   * @param product an array to put the 3 words of the normalized product to, may be the same as {@code a} or {@code b}
+   * @return 1 if the product is {@code >= 2^383} (i.e. its value as defined above is {@code >= 2}), 0 otherwise
+   */
+  static int multiply192(long[] a, int ai, long[] b, int bi, long[] product) {
+    final long a2 = a[ai], a1 = a[ai + 1], a0 = a[ai + 2];    // a0 is the least significant
+    final long b2 = b[bi], b1 = b[bi + 1], b0 = b[bi + 2];
+    long lo, hi, s, t;
+
+    // Row 0: a0 * b -> r0..r3; r0 (the lowest word) is not needed, only the carry from it
+    long c = unsignedMultiplyHigh(a0, b0);
+
+    lo = a0 * b1; hi = unsignedMultiplyHigh(a0, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    long r1 = s;  c = hi;
+
+    lo = a0 * b2; hi = unsignedMultiplyHigh(a0, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    long r2 = s;
+    long r3 = hi;
+
+    // Row 1: a1 * b added to r1..r4
+    lo = a1 * b0; hi = unsignedMultiplyHigh(a1, b0);
+    t = lo + r1;  hi += carry(lo, r1, t);
+    r1 = t;       c = hi;
+
+    lo = a1 * b1; hi = unsignedMultiplyHigh(a1, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r2;   hi += carry(s, r2, t);
+    r2 = t;       c = hi;
+
+    lo = a1 * b2; hi = unsignedMultiplyHigh(a1, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r3;   hi += carry(s, r3, t);
+    r3 = t;
+    long r4 = hi;
+
+    // Row 2: a2 * b added to r2..r5
+    lo = a2 * b0; hi = unsignedMultiplyHigh(a2, b0);
+    t = lo + r2;  hi += carry(lo, r2, t);
+    r2 = t;       c = hi;
+
+    lo = a2 * b1; hi = unsignedMultiplyHigh(a2, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r3;   hi += carry(s, r3, t);
+    r3 = t;       c = hi;
+
+    lo = a2 * b2; hi = unsignedMultiplyHigh(a2, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r4;   hi += carry(s, r4, t);
+    r4 = t;
+    final long r5 = hi;
+
+    if (r5 < 0) {                         // The highest bit is set, the product >= 2^383
+      product[0] = r5;
+      product[1] = r4;
+      product[2] = r3;
+      return 1;
+    }
+    product[0] = r5 << 1 | r4 >>> 63;     // Otherwise it's >= 2^382, shift left by 1 bit
+    product[1] = r4 << 1 | r3 >>> 63;
+    product[2] = r3 << 1 | r2 >>> 63;
+    return 0;
+  } // static int multiply192(long[] a, int ai, long[] b, int bi, long[] product) {
+
+} // final class UnsignedOps
