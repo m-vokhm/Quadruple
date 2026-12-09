@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -66,6 +67,54 @@ class UnsignedOpsTest {
         final long[] b = factors.get(rand.nextInt(factors.size()));
         checkMultiply192(a, b);
       }
+  }
+
+  @Test
+  void multiply256ShouldGiveNormalizedHigherBits() {
+    final Random rand = new Random(104);
+    final List<long[]> factors = new ArrayList<>();
+    for (final long w : EDGE_WORDS)             // Edge patterns in each word, with the highest bit set
+      for (int pos = 0; pos < 4; pos++) {
+        final long[] f = { Long.MIN_VALUE, 0, 0, 0 };
+        f[pos] |= w;
+        factors.add(f);
+        final long[] g = { -1, -1, -1, -1 };
+        g[pos] = pos == 0 ? w | Long.MIN_VALUE : w;
+        factors.add(g);
+      }
+    for (int i = DataHelpers.scaled(2000); i > 0; i--)
+      factors.add(new long[] { randomWord(rand) | Long.MIN_VALUE, randomWord(rand), randomWord(rand), randomWord(rand) });
+    for (int i = 0; i < PowersOfTen.POS_POWERS_OF_10.length; i += PowersOfTen.ENTRY_SIZE * 17) {  // Some entries of the tables
+      factors.add(Arrays.copyOfRange(PowersOfTen.POS_POWERS_OF_10, i + 1, i + 5));
+      factors.add(Arrays.copyOfRange(PowersOfTen.NEG_POWERS_OF_10, i + 1, i + 5));
+    }
+
+    for (final long[] a : factors)
+      for (int k = 0; k < 20; k++) {
+        final long[] b = factors.get(rand.nextInt(factors.size()));
+        final BigInteger p = toBig(a).multiply(toBig(b));
+        final int expectedShift = p.bitLength() == 512 ? 1 : 0;
+        final long[] product = new long[4];
+        final int shift = UnsignedOps.multiply256(a, 0, b, 0, product);
+        assertThat(shift).as("shift for %s * %s", toBig(a).toString(16), toBig(b).toString(16)).isEqualTo(expectedShift);
+        assertThat(toBig(product)).as("%s * %s", toBig(a).toString(16), toBig(b).toString(16))
+          .isEqualTo(p.shiftRight(255 + expectedShift));        // The higher 256 bits, truncated
+      }
+  }
+
+  @Test
+  void multiply256ShouldAllowProductInPlaceOfFactor() {
+    final long[] a = { 0xC000_0000_0000_0000L, 0x1234_5678_9ABC_DEF0L, 0x0FED_CBA9_8765_4321L, 0x1357_9BDF_2468_ACE0L };
+    final long[] b = { 0x8765_4321_0FED_CBA9L, 0x1111_2222_3333_4444L, 0x5555_6666_7777_8888L, 0x9999_AAAA_BBBB_CCCCL };
+    final long[] expected = new long[4];
+    final int expectedShift = UnsignedOps.multiply256(a, 0, b, 0, expected);
+    final long[] a2 = a.clone();
+    assertThat(UnsignedOps.multiply256(a2, 0, b, 0, a2)).isEqualTo(expectedShift);
+    assertThat(a2).isEqualTo(expected);
+    final long[] withOffset = { 7, 7, b[0], b[1], b[2], b[3] };
+    final long[] product = new long[4];
+    assertThat(UnsignedOps.multiply256(a, 0, withOffset, 2, product)).isEqualTo(expectedShift);
+    assertThat(product).isEqualTo(expected);
   }
 
   @Test

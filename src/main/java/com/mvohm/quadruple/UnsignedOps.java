@@ -120,4 +120,117 @@ final class UnsignedOps {
     return 0;
   } // static int multiply192(long[] a, int ai, long[] b, int bi, long[] product) {
 
+  /**
+   * Multiplies two normalized unsigned 256-bit values (with the most significant bit set),
+   * each taken as 4 words starting at the given index of the given array, and puts
+   * the higher 256 bits of the normalized product into {@code product[0..3]}.
+   * The lower bits of the product are discarded (truncated).<br>
+   * If the factors are {@code A * 2^-255} and {@code B * 2^-255} (values in {@code [1, 2)}),
+   * the product is {@code P * 2^(-255 + r)}, where {@code P} is the result put into {@code product}
+   * and {@code r} is the returned value.
+   * @param a the array containing the first factor
+   * @param ai the index of the most significant word of the first factor
+   * @param b the array containing the second factor
+   * @param bi the index of the most significant word of the second factor
+   * @param product an array to put the 4 words of the normalized product to, may be the same as {@code a} or {@code b}
+   * @return 1 if the product is {@code >= 2^511} (i.e. its value as defined above is {@code >= 2}), 0 otherwise
+   */
+  static int multiply256(long[] a, int ai, long[] b, int bi, long[] product) {
+    final long a3 = a[ai], a2 = a[ai + 1], a1 = a[ai + 2], a0 = a[ai + 3];    // a0 is the least significant
+    final long b3 = b[bi], b2 = b[bi + 1], b1 = b[bi + 2], b0 = b[bi + 3];
+    long lo, hi, s, t;
+
+    // Row 0: a0 * b -> r0..r4; r0 (the lowest word) is not needed, only the carry from it
+    long c = unsignedMultiplyHigh(a0, b0);
+
+    lo = a0 * b1; hi = unsignedMultiplyHigh(a0, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    long r1 = s;  c = hi;
+
+    lo = a0 * b2; hi = unsignedMultiplyHigh(a0, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    long r2 = s;  c = hi;
+
+    lo = a0 * b3; hi = unsignedMultiplyHigh(a0, b3);
+    s = lo + c;   hi += carry(lo, c, s);
+    long r3 = s;
+    long r4 = hi;
+
+    // Row 1: a1 * b added to r1..r5
+    lo = a1 * b0; hi = unsignedMultiplyHigh(a1, b0);
+    t = lo + r1;  hi += carry(lo, r1, t);
+    r1 = t;       c = hi;
+
+    lo = a1 * b1; hi = unsignedMultiplyHigh(a1, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r2;   hi += carry(s, r2, t);
+    r2 = t;       c = hi;
+
+    lo = a1 * b2; hi = unsignedMultiplyHigh(a1, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r3;   hi += carry(s, r3, t);
+    r3 = t;       c = hi;
+
+    lo = a1 * b3; hi = unsignedMultiplyHigh(a1, b3);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r4;   hi += carry(s, r4, t);
+    r4 = t;
+    long r5 = hi;
+
+    // Row 2: a2 * b added to r2..r6
+    lo = a2 * b0; hi = unsignedMultiplyHigh(a2, b0);
+    t = lo + r2;  hi += carry(lo, r2, t);
+    r2 = t;       c = hi;
+
+    lo = a2 * b1; hi = unsignedMultiplyHigh(a2, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r3;   hi += carry(s, r3, t);
+    r3 = t;       c = hi;
+
+    lo = a2 * b2; hi = unsignedMultiplyHigh(a2, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r4;   hi += carry(s, r4, t);
+    r4 = t;       c = hi;
+
+    lo = a2 * b3; hi = unsignedMultiplyHigh(a2, b3);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r5;   hi += carry(s, r5, t);
+    r5 = t;
+    long r6 = hi;
+
+    // Row 3: a3 * b added to r3..r7
+    lo = a3 * b0; hi = unsignedMultiplyHigh(a3, b0);
+    t = lo + r3;  hi += carry(lo, r3, t);
+    r3 = t;       c = hi;
+
+    lo = a3 * b1; hi = unsignedMultiplyHigh(a3, b1);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r4;   hi += carry(s, r4, t);
+    r4 = t;       c = hi;
+
+    lo = a3 * b2; hi = unsignedMultiplyHigh(a3, b2);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r5;   hi += carry(s, r5, t);
+    r5 = t;       c = hi;
+
+    lo = a3 * b3; hi = unsignedMultiplyHigh(a3, b3);
+    s = lo + c;   hi += carry(lo, c, s);
+    t = s + r6;   hi += carry(s, r6, t);
+    r6 = t;
+    final long r7 = hi;
+
+    if (r7 < 0) {                         // The highest bit is set, the product >= 2^511
+      product[0] = r7;
+      product[1] = r6;
+      product[2] = r5;
+      product[3] = r4;
+      return 1;
+    }
+    product[0] = r7 << 1 | r6 >>> 63;     // Otherwise it's >= 2^510, shift left by 1 bit
+    product[1] = r6 << 1 | r5 >>> 63;
+    product[2] = r5 << 1 | r4 >>> 63;
+    product[3] = r4 << 1 | r3 >>> 63;
+    return 0;
+  } // static int multiply256(long[] a, int ai, long[] b, int bi, long[] product) {
+
 } // final class UnsignedOps
