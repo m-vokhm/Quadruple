@@ -34,10 +34,7 @@ final class Buffers {
   static final ThreadLocal<ThreadLocalBuffers> threadLocalBuffers = ThreadLocal.withInitial(ThreadLocalBuffers::new);
 
   static class ThreadLocalBuffers {
-    final long[]  BUFFER_4x32_A       = new long[4];
-
     final long[]  BUFFER_4x64_A       = new long[4];
-    final long[]  BUFFER_4x64_B       = new long[4];
 
     final long[]  BUFFER_3x64_A       = new long[3];
     final long[]  BUFFER_3x64_B       = new long[3];
@@ -180,71 +177,5 @@ final class Buffers {
         return false;
     return true;
   } // static boolean isEmpty(long[] buffer) {
-
-  /**
-   * Corrects possible underflow of the decimal mantissa, passed in in the {@code buffer_10x32},
-   * by multiplying it by a power of ten. The corresponding value to adjust the decimal exponent is returned as the result
-   * @param buffer_10x32 a buffer containing the mantissa to be corrected
-   * @return a corrective (addition) that is needed to adjust the decimal exponent of the number
-   */
-  static int correctPossibleUnderflow(long[] buffer_10x32) {
-    int expCorr = 0;
-    while (isLessThanOne(buffer_10x32)) { // Underflow
-      multBuffBy10(buffer_10x32);
-      expCorr -= 1;
-    }
-    return expCorr;
-  } // static int correctPossibleUnderflow(long[] buffer_10x32) {
-
-  /**
-   * Checks if the unpacked quasidecimal value held in the given buffer
-   * is less than one (in this format, one is represented as { 0x1999_9999L, 0x9999_9999L, 0x9999_9999L,...}
-   * @param buffer a buffer containing the value to check
-   * @return {@code true}, if the value is less than one
-   */
-  static boolean isLessThanOne(long[] buffer) {
-    if (buffer[0] < 0x1999_9999L) return true;
-    if (buffer[0] > 0x1999_9999L) return false;
-
-    // A note regarding the coverage:
-    // Multiplying a 128-bit number by another 192-bit number,
-    // as well as multiplying of two 192-bit numbers,
-    // can never produce 320 (or 384 bits, respectively) of 0x1999_9999L, 0x9999_9999L,
-    for (int i = 1; i < buffer.length; i++) { // so this loop can't be covered entirely
-      if (buffer[i] < 0x9999_9999L) return true;
-      if (buffer[i] > 0x9999_9999L) return false;
-    }
-    // and it can never rich this point in real life.
-    return false; // Still Java requires the return statement here.
-  } // static boolean isLessThanOne(long[] buffer) {
-
-  /**
-   * Divides the unpacked value stored in the given buffer by 10
-   * @param buffer contains the unpacked value to divide (32 least significant bits are used)
-   */
-  static void divBuffBy10(long[] buffer) {
-    long r;
-    final int maxIdx = buffer.length - 1;
-    for (int i = 0; i <= maxIdx; i++) { // big/endian
-      r = Long.remainderUnsigned(buffer[i], 10);
-      buffer[i] = Long.divideUnsigned(buffer[i], 10);
-      if (i < maxIdx)
-        buffer[i+1] += r << 32;
-    }
-  } // static void divBuffBy10(long[] buffer) {
-
-  /**
-   * Multiplies the unpacked value stored in the given buffer by 10
-   * @param buffer contains the unpacked value to multiply (32 least significant bits are used)
-   */
-  static void multBuffBy10(long[] buffer) {
-    final int maxIdx = buffer.length - 1;
-    buffer[0] &= LOWER_32_BITS;
-    buffer[maxIdx] *= 10;
-    for (int i = maxIdx - 1; i >= 0; i--) {
-      buffer[i] = buffer[i] * 10 + (buffer[i + 1] >>> 32);
-      buffer[i + 1] &= LOWER_32_BITS;
-    }
-  } // static void multBuffBy10(long[] buffer) {
 
 }

@@ -18,19 +18,9 @@
 
 package com.mvohm.quadruple;
 
-import static com.mvohm.quadruple.Buffers.correctPossibleUnderflow;
-import static com.mvohm.quadruple.Buffers.divBuffBy10;
-import static com.mvohm.quadruple.Buffers.isEmpty;
-import static com.mvohm.quadruple.Buffers.multBuffBy10;
-import static com.mvohm.quadruple.Buffers.unpack_3x64_to_6x32;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
-import static com.mvohm.quadruple.Quadruple.HIGHER_32_BITS;
-import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
-
-import java.util.Arrays;
-
-import com.mvohm.quadruple.Buffers.ThreadLocalBuffers;
+import static com.mvohm.quadruple.Quadruple.HIGH_BIT;
 
 /**
  * Implementation of {@code toString()} and {@code toHexString()}.
@@ -39,13 +29,48 @@ final class Formatter {
 
   private Formatter() {}
 
-  /** A number of digits to use in the toString() method */
+  /** The number of significant digits in the result of toString() */
   private static final int SIGNIFICANT_DIGITS = 40;
 
-  private static final char[] ZEROS = "0000000000000000000000000000000000000000".toCharArray(); // 40 zeros
+  /** The number of decimal digits that are found at once */
+  private static final int DIGITS_PER_CHUNK = 18;
 
   /**
-   * Implements {@link Quadruple#toString()}: returns a decimal string representation of the value of {@code q}.
+   * {@code log10(2) * 2^64}, rounded down, to find {@code floor(e * log10(2))} as the higher 64 bits
+   * of the product {@code e * LOG10_2_FIXED}. For all the binary exponents of {@code Quadruple}
+   * (including the subnormal ones), the result is exact (checked by exhaustive search;
+   * the closest to an integer is {@code e * log10(2)} for {@code e = ±1923400330}, at 1.2e-11 from it,
+   * which is beyond the precision of a {@code double} computation).
+   */
+  private static final long LOG10_2_FIXED = 0x4d10_4d42_7de7_fbccL;
+
+  /** Powers of ten that fit in a long, 10^0 .. 10^18 */
+  private static final long[] LONG_POWERS_OF_10 = {
+    1L, 10L, 100L, 1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L, 100_000_000L, 1_000_000_000L,
+    10_000_000_000L, 100_000_000_000L, 1_000_000_000_000L, 10_000_000_000_000L, 100_000_000_000_000L,
+    1_000_000_000_000_000L, 10_000_000_000_000_000L, 100_000_000_000_000_000L, 1_000_000_000_000_000_000L,
+  };
+
+  /**
+   * The threshold for rounding up: the fraction after the last digit, as a 256-bit binary fraction,
+   * is compared with {@code 1/2 - 2^-100}, so that exact halves (that are computed with an error
+   * of about 2^-117 of the unit of the last digit, in either direction) get rounded up.
+   * The value is the lower bits of the second word of the threshold (its first word is {@code Long.MAX_VALUE}).
+   */
+  private static final long ROUNDING_THRESHOLD_WORD_1 = -(1L << 28);
+
+  /** The maximum length of the result: sign, 40 digits, point, 'e', sign of the exponent, 9 digits of the exponent */
+  private static final int MAX_LENGTH = 1 + SIGNIFICANT_DIGITS + 1 + 2 + 9;
+
+  /**
+   * Implements {@link Quadruple#toString()}: returns a decimal string representation of the value of {@code q}:
+   * 40 significant digits, rounded half-up, in the form {@code [-]d.ddd...de(+|-)nn}.
+   * <p>
+   * For a value {@code v = M * 2^e} (with a mantissa {@code 1 <= M < 2}), the decimal exponent is
+   * either {@code c = floor(e * log10(2))} or {@code c + 1}. {@code G = v * 10^-c}, computed with 256-bit
+   * precision using {@link PowersOfTen}, is in the range {@code [1, 20)}: its integer part gives the first one or two
+   * digits (and decides between {@code c} and {@code c + 1}), its fractional part gives the rest of the digits,
+   * 18 digits at a time, by multiplying it by {@code 10^18}.
    * @param q the instance to operate on
    * @return the string representation of the value
    */
@@ -54,243 +79,181 @@ final class Formatter {
     if (q.exponent == EXPONENT_OF_INFINITY)                          // infinity or NaN
       return ((q.mantHi | q.mantLo) != 0)? "NaN" : (q.negative)? "-Infinity" : "Infinity";
 
-    if ((q.exponent | q.mantHi | q.mantLo) == 0)        // 0.0 / -0.0
+    if ((q.exponent | q.mantHi | q.mantLo) == 0)                    // 0.0 / -0.0
       return q.negative? "-0.0" : "0.0";
 
-    final int exp2 = q.exponent - EXPONENT_BIAS;           // Unbiased exponent
+    final long[] mant = new long[4];                                 // The mantissa, 256 bits, normalized
+    final long exp2 = normalizedMantissa(q, mant);                   // v = mant * 2^(exp2 - 255)
+    final long exp10 = Math.multiplyHigh(exp2, LOG10_2_FIXED);       // c = floor(exp2 * log10(2))
 
-    // Decimal mantissa M and decimal exponent E are found from the binary mantissa m and the binary exponent e as
-    // M = m * 2^e / 10^E.
-    // Since E is always either (floor((e+1)*log(2))) or (floor((e+1)*log(2)) - 1),
-    // we can find E' = floor((e+1)*log(2)) and M' = m * 2^e / 10^E',
-    // and if M' < 1, we just multiply it by 10 and subtract 1 from E' to obtain M and E.
-    // To avoid division by a power of 10, we multiply the mantissa by a power of 2,
-    // encoded in a form of (what I call) quasidecimal number,
-    // that is an array of 4 longs, where qd[0] contains the decimal exponent of the number,
-    // and qd[1] - qd[3] contain 192 bits of the decimal mantissa, divided by 10,
-    // so that 1.0 looks like 0x1999_9999..., and 9.9999999... looks like 0xFFFF_FFFF_.
-    // (in other words, it ranges from 1/10 * 2^192 to 9.999... * 2^192)
-    // The result is in the same form, that allows for easy conversion into a string of decimal digits.
+    final long[] power = new long[4];
+    final long powerExp = powerOfTen(-exp10, power);                 // 10^-c = power * 2^(powerExp - 255)
+    final long gExp = exp2 + powerExp + UnsignedOps.multiply256(mant, 0, power, 0, mant); // G = mant * 2^(gExp - 255)
 
-    long[] mant10 = Buffers.threadLocalBuffers.get().BUFFER_4x64_A;
-
-    if (q.exponent == 0) {          // Subnormal, multiply by (2^-2147483646 / 10^-646456993)
-      mant10 = multMantByMinNormal(q, mant10); // special multiplication by MIN_NORMAL == 2^-2147483646
-    } else {                        // Find the quasidecimal value of 2^exp2 and multiply it by the mantissa
-      mant10 = multMantByPowerOfTwo(q, PowersOfTwo.powerOfTwo(exp2), mant10);
+    final char[] chars = new char[MAX_LENGTH];
+    int pos = 0;
+    if (q.negative) chars[pos++] = '-';
+    // The digits are put starting from pos + 1, to move the first one to pos and put the point after it at the end.
+    // G >= 1 mathematically, but for v = 10^c it may be computed as 0.99..9 (gExp == -1): then the digits are 099..9,
+    // and the rounding makes them 100..0
+    final int intPart = gExp < 0 ? 0 : (int)(mant[0] >>> (63 - gExp));  // 0..19, gExp is -1..4
+    int digitPos = pos + 1;
+    long decimalExp = exp10;
+    if (intPart >= 10) {                                             // Two digits before the point, the exponent is c + 1
+      chars[digitPos++] = '1';
+      chars[digitPos++] = (char)('0' + intPart - 10);
+      decimalExp++;
+    } else {
+      chars[digitPos++] = (char)('0' + intPart);
     }
-    final StringBuilder mantStr = decimalMantToString(mant10, SIGNIFICANT_DIGITS);  // to a string of decimal digits
-    final int exp10 = (int)mant10[0] - 1;
 
-    mantStr.insert(1, '.');                               // point after the 1st digit
-    mantStr.append("e" + String.format("%+03d", exp10));  // exponent
-    if (q.negative) mantStr.insert(0, '-');               // sign
+    if (gExp >= 0)
+      shiftLeft(mant, (int)gExp + 1);                                // The fractional part of G, 256 bits
+    final int lastDigitPos = pos + SIGNIFICANT_DIGITS;               // Fill up to the 40th digit
+    while (digitPos <= lastDigitPos) {
+      final int count = Math.min(DIGITS_PER_CHUNK, lastDigitPos + 1 - digitPos);
+      putDigits(chars, digitPos, count, multiplyFraction(mant, LONG_POWERS_OF_10[count]));
+      digitPos += count;
+    }
 
-    return mantStr.toString();
+    if (mant[0] < 0 || mant[0] == Long.MAX_VALUE && Long.compareUnsigned(mant[1], ROUNDING_THRESHOLD_WORD_1) >= 0)
+      decimalExp += addCarry(chars, pos + 1, lastDigitPos);          // Round up; 9.99..9 -> 1.00..0 needs exponent + 1
+
+    chars[pos] = chars[pos + 1];                                     // The first digit
+    chars[pos + 1] = '.';
+    pos = lastDigitPos + 1;
+    chars[pos++] = 'e';
+    chars[pos++] = decimalExp < 0 ? '-' : '+';
+    pos = putExponent(chars, pos, Math.abs(decimalExp));
+    return new String(chars, 0, pos);
   } // static String toString(Quadruple q) {
 
   /**
-   * Multiplies the fractional part of the mantissa of {@code q},
-   * that is expected to be subnormal,
-   * by 192-bit quasidecimal value of MIN_MORMAL
-   * <br>Uses static buffers
-   * <b><i>BUFFER_4x32_A, BUFFER_6x32_A, BUFFER_10x32_A</i></b>
-   * @param q the instance to operate on
-   * @param product_4x64 a buffer of 4 longs to be filled with the result
-   * @return product_4x64, filled with the product in a form of a 192-bit quasidecimal value
+   * Puts the mantissa of the given value, normalized (with the highest bit set), into the 4 words of {@code mant}
+   * and returns the binary exponent of the value (unbiased), so that the value is {@code mant * 2^(exp - 255)}
+   * @param q a finite non-zero value, normal or subnormal
+   * @param mant a buffer of 4 longs for the mantissa
+   * @return the unbiased binary exponent of the value
    */
-  private static long[] multMantByMinNormal(Quadruple q,  long[] product_4x64) {
-    final ThreadLocalBuffers buffers = Buffers.threadLocalBuffers.get();
-    final long[] factor_6x32 = buffers.BUFFER_6x32_A;
-    unpack_3x64_to_6x32(PowersOfTwo.MIN_NORMAL_QUASIDEC, factor_6x32);
-    final long decimalExpOfPow2 = PowersOfTwo.MIN_NORMAL_QUASIDEC[0];
-
-    final long[] buffer_10x32 = buffers.BUFFER_10x32_A;
-    Arrays.fill(buffer_10x32, 0);
-    return multMantBy192bits(q, factor_6x32, decimalExpOfPow2, product_4x64, buffer_10x32);
-  } // private static long[] multMantByMinNormal(Quadruple q,  long[] product_4x64) {
+  private static long normalizedMantissa(Quadruple q, long[] mant) {
+    long mantHi = q.mantHi, mantLo = q.mantLo;
+    if (q.exponent != 0) {                                           // Normal: 1.mantissa * 2^(exponent - bias)
+      mant[0] = HIGH_BIT | mantHi >>> 1;
+      mant[1] = mantHi << 63 | mantLo >>> 1;
+      mant[2] = mantLo << 63;
+      mant[3] = 0;
+      return (q.exponent & 0xFFFF_FFFFL) - EXPONENT_BIAS;
+    }
+    // Subnormal: 0.mantissa * 2^(1 - bias), mantissa != 0
+    final int lz = mantHi != 0 ? Long.numberOfLeadingZeros(mantHi) : 64 + Long.numberOfLeadingZeros(mantLo);
+    if (lz >= 64) {
+      mantHi = mantLo << (lz - 64);
+      mantLo = 0;
+    } else if (lz > 0) {
+      mantHi = mantHi << lz | mantLo >>> (64 - lz);
+      mantLo <<= lz;
+    }
+    mant[0] = mantHi;
+    mant[1] = mantLo;
+    mant[2] = mant[3] = 0;
+    return -(long)EXPONENT_BIAS - lz;
+  } // private static long normalizedMantissa(Quadruple q, long[] mant) {
 
   /**
-   * Multiplies the mantissa of {@code q}
-   * of Quadruple by 192-bit quasidecimal value of a power of 2.
-   * <br>Uses static buffers
-   * <b><i>BUFFER_4x32_A, BUFFER_6x32_A, BUFFER_10x32_A</i></b>
-   * @param q the instance to operate on
-   * @param product_4x64 a buffer of 4 longs to be filled with the result
-   * @return product_4x64, filled with the product in a form of a 192-bit quasidecimal value
+   * Finds {@code 10^k} as a product of at most 4 entries of {@link PowersOfTen},
+   * for {@code |k| = a * 2^24 + b * 2^16 + c * 2^8 + d}
+   * @param k the power of ten, {@code |k| < 39 * 2^24}
+   * @param power a buffer of 4 longs to hold the normalized 256-bit mantissa of the result
+   * @return the binary exponent of the result: {@code 10^k ~= power * 2^(exp - 255)}
    */
-  private static long[] multMantByPowerOfTwo(Quadruple q, long[] pow2,  long[] product_4x64) {
-    final ThreadLocalBuffers buffers = Buffers.threadLocalBuffers.get();
-    final long[] factor_6x32 = buffers.BUFFER_6x32_A;
-    unpack_3x64_to_6x32(pow2, factor_6x32);
-    final long decimalExpOfPow2 = pow2[0];
-
-    // pow2 multiplied by the implicit unity that's to the left of the point in the Quadruple factor:
-    final long[] buffer_10x32 = buffers.BUFFER_10x32_A;
-    Arrays.fill(buffer_10x32, 0); // !!! 20.05.21 11:03:18 Don't move it to multiply_4x32_by_6x32 !!!
-    System.arraycopy(factor_6x32, 0, buffer_10x32, 0, 6);
-
-    return multMantBy192bits(q, factor_6x32, decimalExpOfPow2, product_4x64, buffer_10x32);
-  } // private static long[] multMantByPowerOfTwo(Quadruple q, long[] pow2,  long[] product_4x64) {
-
-  /**
-   * Multiplies the mantissa of {@code q} by a 192-bit number (a power of 2),
-   * given as the content of an unpacked buffer of 6 longs (6 x 32 bits) and the decimal exponent,
-   * corrects possible overflow or underflow to ensure that the product is within the range
-   * 1/10 * 2^192 .. 9.999.../10 and thus fits the quasidecimal format, packs it into
-   * 3 less significant words of {@code product_4x64}, corrects the exponent respectively
-   * and puts it in the most significant word of {@code product_4x64}.
-   * Used to multiple a quadruple value by a power of 2 while converting it to a String.<br>
-   * Uses static buffers <b><i>BUFFER_4x32_A</i></b>
-   * @param q the instance to operate on
-   * @param factor_6x32 factor 2, 192 bits as unpacked buffer 6 x 32, without the integer part (implicit unity)
-   * @param decimalExpOfPow2 decimal exponent of the power of 2, whose mantissa is in
-   * @param product_4x64 buffer of 4 longs to hold the product
-   * @param buffer_10x32 temporal buffer used for multiplication
-   *
-   * @return product_4x64 filled with the product
-   */
-  private static long[] multMantBy192bits(Quadruple q, long[] factor_6x32,  final long decimalExpOfPow2,
-                                         long[] product_4x64, long[] buffer_10x32) {
-    final long[] buff4x32 = Buffers.threadLocalBuffers.get().BUFFER_4x32_A;
-    unpackQuadToBuff(q, buff4x32);
-
-    // multiply 6 x 32 bits by 4 x 32 bits
-    for (int i = 5; i >= 0; i--) // compute partial 32-bit products
-      for (int j = 3; j >= 0; j--) {
-        final long product = factor_6x32[i] * buff4x32[j];
-        buffer_10x32[j + i + 1] += product & LOWER_32_BITS;
-        buffer_10x32[j + i] += product >>> 32;
+  private static long powerOfTen(long k, long[] power) {
+    final long[] table = k >= 0 ? PowersOfTen.POS_POWERS_OF_10 : PowersOfTen.NEG_POWERS_OF_10;
+    final long absK = Math.abs(k);
+    power[0] = HIGH_BIT;                                             // 1.0, for k == 0
+    power[1] = power[2] = power[3] = 0;
+    long exp = 0;
+    boolean first = true;
+    for (int level = 0; level < 4; level++) {
+      final int i = (int)(absK >>> (8 * level)) & 0xFF;
+      if (i == 0) continue;                                          // 10^0, nothing to multiply by
+      final int idx = (256 * level + i) * PowersOfTen.ENTRY_SIZE;    // The entry: exponent, 4 words of mantissa
+      if (first) {                                                   // The first non-trivial entry
+        System.arraycopy(table, idx + 1, power, 0, 4);
+        exp = table[idx];
+        first = false;
+      } else {
+        exp += table[idx] + UnsignedOps.multiply256(power, 0, table, idx + 1, power);
       }
-
-    for (int i = 9; i > 0; i--) { // Carry higher bits of the product to the lower bits of the next word
-      buffer_10x32[i - 1] += buffer_10x32[i] >>> 32;
-      buffer_10x32[i] &= LOWER_32_BITS;
     }
-
-    final int expCorrection = (q.exponent == 0)? // Subnormal
-                                correctPossibleUnderflow(buffer_10x32) :
-                                correctPossibleOverflow(buffer_10x32);
-
-    pack_10x32_to_3x64(buffer_10x32, product_4x64);
-    product_4x64[0] = decimalExpOfPow2 + expCorrection;    // Correct exponent
-    return product_4x64;
-  } // private static long[] multMantBy192bits(Quadruple q, long[] factor_6x32,  final long decimalExpOfPow2, long[] product_4x64, long[] buffer_10x32) {
+    return exp;
+  } // private static long powerOfTen(long k, long[] power) {
 
   /**
-   * Corrects possible overflow of the decimal mantissa, passed in in the {@code buffer_10x32},
-   * by dividing it by a power of ten. The corresponding value to adjust the decimal exponent is returned as the result
-   * @param buffer_10x32 a buffer containing the mantissa to be corrected
-   * @return a corrective (addition) that is needed to adjust the decimal exponent of the number
+   * Shifts the 256-bit value in the buffer to the left by the given number of bits, discarding the higher bits
+   * @param buffer the value, 4 words
+   * @param shift the number of bits, 1..63
    */
-  private static int correctPossibleOverflow(long[] buffer_10x32) {
-    int expCorr = 0;
-    if ((buffer_10x32[0] & HIGHER_32_BITS) != 0) { // Overflow
-      divBuffBy10(buffer_10x32);
-      expCorr = 1;
+  private static void shiftLeft(long[] buffer, int shift) {
+    buffer[0] = buffer[0] << shift | buffer[1] >>> (64 - shift);
+    buffer[1] = buffer[1] << shift | buffer[2] >>> (64 - shift);
+    buffer[2] = buffer[2] << shift | buffer[3] >>> (64 - shift);
+    buffer[3] = buffer[3] << shift;
+  } // private static void shiftLeft(long[] buffer, int shift) {
+
+  /**
+   * Multiplies a 256-bit binary fraction (in {@code [0, 1)}) by the given factor,
+   * leaves the fractional part of the product in the buffer and returns its integer part
+   * @param fraction the fraction, 4 words
+   * @param factor a positive factor, {@code <= 10^18}
+   * @return the integer part of the product, {@code < factor}
+   */
+  private static long multiplyFraction(long[] fraction, long factor) {
+    long lo, hi, sum, carry;
+    lo = fraction[3] * factor;
+    carry = UnsignedOps.unsignedMultiplyHigh(fraction[3], factor);
+    fraction[3] = lo;
+    for (int i = 2; i >= 0; i--) {
+      lo = fraction[i] * factor;
+      hi = UnsignedOps.unsignedMultiplyHigh(fraction[i], factor);
+      sum = lo + carry;
+      fraction[i] = sum;
+      carry = hi + UnsignedOps.carry(lo, carry, sum);
     }
-    return expCorr;
-  } // private static int correctPossibleOverflow(long[] buffer_10x32) {
+    return carry;
+  } // private static long multiplyFraction(long[] fraction, long factor) {
+
+  /** Puts {@code count} decimal digits of {@code value} (with leading zeros) into {@code chars}, starting from {@code pos} */
+  private static void putDigits(char[] chars, int pos, int count, long value) {
+    for (int i = pos + count - 1; i >= pos; i--) {
+      chars[i] = (char)('0' + value % 10);
+      value /= 10;
+    }
+  } // private static void putDigits(char[] chars, int pos, int count, long value) {
 
   /**
-   * Unpacks the mantissa of given quadruple to 4 longs of buffer,
-   * so that each word of the buffer contains the corresponding 32 bits of the mantissa
-   * in its least significant 32 bits
-   * @param quad a quadruple to unpack
-   * @param buffer a buffer to hold the unpacked mantissa
+   * Adds one to the decimal number made of the digits in {@code chars[from..to]}, propagating carry as needed
+   * @return 1 if all the digits were 9s and the result became 100..00 (with the same number of digits), 0 otherwise
    */
-  private static void unpackQuadToBuff(Quadruple quad, long[] buffer) {
-    buffer[0] = quad.mantHi >>> 32;                // big-endian, highest word
-    buffer[1] = quad.mantHi & LOWER_32_BITS;
-    buffer[2] = quad.mantLo >>> 32;
-    buffer[3] = quad.mantLo & LOWER_32_BITS;
-  } // private static void unpackQuadToBuff(Quadruple quad, long[] buffer) {
-
-  /**
-   * Packs the unpacked quasidecimal value contained in unpackedQDMant
-   * (which uses only the least significant 32 bits of each word)
-   * to packed quasidecimal value (whose exponent should be in v[0] and 192 bits of mantissa in v[1]..v[3] )
-   * @param unpackedQDMant a buffer of at least 6 longs, containing the unpacked mantissa
-   * @param packedQDValue a buffer of at least 4 longs to hold the result
-   */
-  private static void pack_10x32_to_3x64(long[] unpackedQDMant, long[] packedQDValue) {
-    packedQDValue[1] = (unpackedQDMant[0] << 32) + unpackedQDMant[1];
-    packedQDValue[2] = (unpackedQDMant[2] << 32) + unpackedQDMant[3];
-    packedQDValue[3] = (unpackedQDMant[4] << 32) + unpackedQDMant[5];
-  } // private static void pack_10x32_to_3x64(long[] unpackedQDMant, long[] packedQDValue) {
-
-  /**
-   * Converts the decimal mantissa of a number given in a binary form into
-   * a string of decimal digits of the required length.
-   * Rounds it up as needed and corrects the number's exponent in case of overflow caused by rounding up (e.g. 9.9999...e-1 -> 1.0e0)
-   * <br>Uses static arrays
-   * <b><i>BUFFER_6x32_A</i></b>
-   * <pre>
-   * @param qdNumber contains a quasi-decimal representation of the number
-   *    ({@code qdNumber[0]} -- decimal exponent,
-   *     {@code qdNumber[1]..qdNumber[3]} -- decimal mantissa divided by 10)}</pre>
-   * @param strLen the required length of the string (number of significant digits of the mantissa to print,
-   * including one that precedes the decimal point)
-   * @return
-   */
-  private static StringBuilder decimalMantToString(long[] qdNumber, int strLen) {
-    final long[] multBuffer = Buffers.threadLocalBuffers.get().BUFFER_6x32_A;   // BUFFER_6x32_A;
-    final StringBuilder sb = convertMantToString(qdNumber, multBuffer, strLen);
-
-    if ((multBuffer[0] & 0x8000_0000L) != 0)  // if the remainder > 5e-40, round up
-      if (addCarry(sb) == 1)       // 0.9999.. rounded to 1.00000...
-        qdNumber[0]++;              // Increase exponent, 9.9999...e-1 -> 1.0e0
-
-    if (sb.length() < strLen)       // Supplement with zeros up to the required length
-      sb.append(ZEROS, 0, strLen - sb.length());
-
-    return sb;
-  } // private static StringBuilder decimalMantToString(long[] qdNumber, int strLen) {
-
-  /**
-   * Converts the decimal mantissa of a number given in a binary form into
-   * a string of decimal digits of the length that is less or equal to {@code maxLen}.
-   * Leaves a result of multiplying mantissa by {@code 10^maxLen} in the {@code multBuffer}
-   * <pre>
-   * @param qdNumber contains a quasi-decimal representation of the number (packed)
-   *    ({@code qdNumber[0]} -- decimal exponent,
-   *     {@code qdNumber[1]..qdNumber[3]} -- decimal mantissa divided by 10)}</pre>
-   * @param multBuffer a buffer of 6 longs to store interim products of m * 10^n
-   * @param maxLen maximal number of decimal digits to find
-   * @return a new {@code StringBuilder}, containing decimal digits of the number
-   */
-  private static StringBuilder convertMantToString(long[] qdNumber, long[] multBuffer, int maxLen) {
-    final StringBuilder sb = new StringBuilder(maxLen);
-    unpack_3x64_to_6x32(qdNumber, multBuffer);      // 6 longs where only 32 lower bits of each are filled
-    int charCount = 0;
-    do {
-      multBuffBy10(multBuffer);                      // next digit in turn gets into bits 35..32 of multBuffer
-      sb.append(Character.forDigit((int)(multBuffer[0] >>> 32), 10)); // Here it is
-      charCount++;
-    } while (charCount < maxLen && !isEmpty(multBuffer));
-    return sb;
-  } // private static StringBuilder convertMantToString(long[] qdNumber, long[] multBuffer, int maxLen) {
-
-  /**
-   * Adds one to a decimal number represented as a sequence of decimal digits contained in {@code StringBuilder}.
-   * propagates carry as needed, so that {@code addCarryTo("6789") = "6790", addCarryTo("9999") = "10000"} etc.
-   * @param sb a {@code StringBuilder} containing the number that is added one to
-   * @return 1 if an additional higher "1" was added in front of the number as a result of rounding-up,
-   * 0 otherwise
-   */
-  static int addCarry(StringBuilder sb) {
-    for (int i = sb.length() - 1; i >= 0; i--) { // starting with the lowest digit
-      final char c = sb.charAt(i);
-      if (c == '9') sb.setCharAt(i, '0');  // replace with '0' and continue with the next higher digit
-      else {
-        sb.setCharAt(i, (char)(c + 1));    // replace n with n+1 and quit
+  private static int addCarry(char[] chars, int from, int to) {
+    for (int i = to; i >= from; i--) {                // starting with the lowest digit
+      if (chars[i] != '9') {
+        chars[i]++;
         return 0;
       }
+      chars[i] = '0';                                 // 9 turns to 0, carry goes to the next higher digit
     }
-    sb.insert(0, '1'); // all the digits were 9s and turned to 0s, "000" -> "1000"
-    sb.deleteCharAt(sb.length() - 1); // Remove the last (excessive) 0, "1000" -> "100"
+    chars[from] = '1';                                // 99..99 -> 100..00
     return 1;
-  } // static int addCarry(StringBuilder sb) {
+  } // private static int addCarry(char[] chars, int from, int to) {
+
+  /** Puts the decimal digits of the exponent, at least two, into {@code chars} starting from {@code pos}, returns the position after them */
+  private static int putExponent(char[] chars, int pos, long exp) {
+    int count = 2;
+    for (long p = 100; p <= exp; p *= 10)
+      count++;
+    putDigits(chars, pos, count, exp);
+    return pos + count;
+  } // private static int putExponent(char[] chars, int pos, long exp) {
 
   /** Returns String representing the given Quadruple as a sequence of
    * hexadecimal records of the fields of the Quadruple,
