@@ -21,9 +21,7 @@ package com.mvohm.quadruple;
 import static com.mvohm.quadruple.MantissaOps.exponentWouldExceedBounds;
 import static com.mvohm.quadruple.MantissaOps.makeSubnormal;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_ONE;
-import static com.mvohm.quadruple.Quadruple.ONE;
 import static com.mvohm.quadruple.UnsignedOps.carry;
-import static com.mvohm.quadruple.UnsignedOps.unsignedMultiplyHigh;
 
 /**
  * Implementation of division.
@@ -80,11 +78,6 @@ final class Division {
    * @return {@code q} with the new value
    */
   private static Quadruple divideUnsigned(Quadruple q, Quadruple divisor) {
-    if (divisor.compareMagnitudeTo(ONE) == 0)       // x / 1 = x;
-      return q;
-    if (q.compareMagnitudeTo(divisor) == 0)         // x / x = 1;
-      return q.assignOne(false);
-
     long quotientExponent = Integer.toUnsignedLong(q.exponent) // Preliminarily evaluate the exponent of the quotient (may get adjusted)
                           - Integer.toUnsignedLong(divisor.exponent) + EXPONENT_OF_ONE;
 
@@ -157,9 +150,9 @@ final class Division {
     final long d1 = digit(r2, r1, reciprocal);
     long t = r0 << DIGIT_BITS;
     r2 = r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS; r1 = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; r0 = t;
-    long p0 = d1 * bLo, p1 = unsignedMultiplyHigh(d1, bLo), s = d1 * bHi;    // P = d * B
+    long p0 = d1 * bLo, p1 = multiplyHighByDigit(d1, bLo), s = d1 * bHi;    // P = d * B
     t = p1 + s;
-    long p2 = unsignedMultiplyHigh(d1, bHi) + d1 + carry(p1, s, t); p1 = t;
+    long p2 = multiplyHighByDigit(d1, bHi) + d1 + carry(p1, s, t); p1 = t;
     t = r0 - p0; long borrow = borrow(r0, p0, t); r0 = t;                  // R = R - P
     s = r1 - p1; t = s - borrow; borrow = borrow(r1, p1, s) + borrow(s, borrow, t); r1 = t;
     r2 = r2 - p2 - borrow;
@@ -167,9 +160,9 @@ final class Division {
     final long d2 = digit(r2, r1, reciprocal);
     t = r0 << DIGIT_BITS;
     r2 = r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS; r1 = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; r0 = t;
-    p0 = d2 * bLo; p1 = unsignedMultiplyHigh(d2, bLo); s = d2 * bHi;
+    p0 = d2 * bLo; p1 = multiplyHighByDigit(d2, bLo); s = d2 * bHi;
     t = p1 + s;
-    p2 = unsignedMultiplyHigh(d2, bHi) + d2 + carry(p1, s, t); p1 = t;
+    p2 = multiplyHighByDigit(d2, bHi) + d2 + carry(p1, s, t); p1 = t;
     t = r0 - p0; borrow = borrow(r0, p0, t); r0 = t;
     s = r1 - p1; t = s - borrow; borrow = borrow(r1, p1, s) + borrow(s, borrow, t); r1 = t;
     r2 = r2 - p2 - borrow;
@@ -177,9 +170,9 @@ final class Division {
     final long d3 = digit(r2, r1, reciprocal);
     t = r0 << DIGIT_BITS;
     r2 = r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS; r1 = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; r0 = t;
-    p0 = d3 * bLo; p1 = unsignedMultiplyHigh(d3, bLo); s = d3 * bHi;
+    p0 = d3 * bLo; p1 = multiplyHighByDigit(d3, bLo); s = d3 * bHi;
     t = p1 + s;
-    p2 = unsignedMultiplyHigh(d3, bHi) + d3 + carry(p1, s, t); p1 = t;
+    p2 = multiplyHighByDigit(d3, bHi) + d3 + carry(p1, s, t); p1 = t;
     t = r0 - p0; borrow = borrow(r0, p0, t); r0 = t;
     s = r1 - p1; t = s - borrow; borrow = borrow(r1, p1, s) + borrow(s, borrow, t); r1 = t;
     r2 = r2 - p2 - borrow;
@@ -215,6 +208,17 @@ final class Division {
     final long highBits = r2 << 61 | r1 >>> 3;  // bits 67..130 of the remainder
     return (long)(highBits * reciprocal - DIGIT_BIAS); // highBits * 2^67 * 2^43 / 2^128 / (B / 2^128)
   } // private static long digit(long r2, long r1, double reciprocal) {
+
+  /**
+   * Returns the higher 64 bits of the unsigned 128-bit product of a digit of the quotient and an unsigned 64-bit value.
+   * Since the digit is never negative (it is less than {@code 2^45}), only one of the two corrections
+   * of {@code UnsignedOps.unsignedMultiplyHigh()} is needed.
+   * @param digit a digit of the quotient, {@code 0 <= digit < 2^63}
+   * @param x an unsigned 64-bit value
+   */
+  private static long multiplyHighByDigit(long digit, long x) {
+    return Math.multiplyHigh(digit, x) + (x >> 63 & digit);
+  } // private static long multiplyHighByDigit(long digit, long x) {
 
   /**
    * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
