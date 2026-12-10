@@ -3,7 +3,7 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
-## 1.2.3 (unreleased)
+## 1.2.3 (2026-12)
 
 Faster conversions between strings and `Quadruple`; no changes in the API or in the syntax of strings.
 
