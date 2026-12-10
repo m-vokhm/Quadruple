@@ -74,19 +74,21 @@ The times are in nanoseconds per operation. The instance methods of `Quadruple` 
 of an existing instance, the static ones (`Quadruple.add(a, b)`) create a new instance with the result.
 The last column shows how many times the instance methods are faster than `BigDecimal`.
 
-| Operation      | Quadruple, instance | Quadruple, static | BigDecimal | Ratio |
-|----------------|--------------------:|------------------:|-----------:|------:|
-| Addition       |                6.83 |              7.79 |        193 |    28 |
-| Subtraction    |                6.75 |              8.16 |        186 |    28 |
-| Multiplication |                64.4 |              65.5 |        219 |   3.4 |
-| Division       |                99.2 |               101 |        236 |   2.4 |
-| Square root    |                 559 |               542 |       3097 |   5.5 |
+| Operation          | Quadruple, instance | Quadruple, static | BigDecimal | Ratio |
+|--------------------|--------------------:|------------------:|-----------:|------:|
+| Addition           |                6.83 |              7.79 |        193 |    28 |
+| Subtraction        |                6.75 |              8.16 |        186 |    28 |
+| Multiplication     |                64.4 |              65.5 |        219 |   3.4 |
+| Division           |                99.2 |               101 |        236 |   2.4 |
+| Square root        |                 559 |               542 |       3097 |   5.5 |
+| Parsing, 40 digits |                 200 |                 — |        255 |   1.3 |
+| `toString()`       |                 170 |                 — |        455 |   2.7 |
 
 ![Time per operation, ns: Quadruple versus BigDecimal](images/Arithmetic_time.svg)
 
-Conversions from and to strings are currently slower than those of `BigDecimal`:
-`toString()` takes 732 ns versus 426 ns, and parsing a string with a 40-digit mantissa takes 2504 ns versus 254 ns.
-Speeding up the parsing is planned for one of the next releases.
+Conversions from and to strings are faster than those of `BigDecimal`, although, unlike `BigDecimal`,
+`Quadruple` converts the value between the decimal and the binary forms. Parsing is done by the instance method
+`assign(String)` and does not use heap memory.
 
 The immutable nature of `BigDecimal` means that each arithmetic operation creates new objects:
 in these benchmarks, from 450 to 560 bytes per operation for the four basic operations, and about 6000 bytes
