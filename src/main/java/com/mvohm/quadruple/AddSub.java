@@ -39,6 +39,9 @@ final class AddSub {
    * @return {@code q} with the new value
    */
   static Quadruple add(Quadruple q, Quadruple summand) {
+    if (bothAreNormal(q, summand))                      // The most common case, a single check
+      return addNonZeros(q, summand);
+
     if (q.isNaN() || summand.isNaN()) return q.assignNaN(); // NaN + whatever = NaN;
 
     if (q.isInfinite()) {
@@ -59,15 +62,7 @@ final class AddSub {
 
     if (q.isZero()) return q.assign(summand);           // 0 + X = X
 
-    // Both are regular numbers
-    if (q.negative == summand.negative)                 // same signs
-      return addUnsigned(q, summand);                   // Does not affect sign
-    else {                                              // signs differ
-      final boolean wasNegative = q.negative;
-      subtractUnsigned(q, summand);                     // Subtracts ignoring sings, returns negative if the summand is greater in magnitude
-      q.negative ^= wasNegative;                        // If signs differ and summand is greater in magnitude, the sign gets inverted
-    }
-    return q;
+    return addNonZeros(q, summand);                     // Both are regular numbers, at least one is subnormal
   } // static Quadruple add(Quadruple q, Quadruple summand) {
 
   /**
@@ -77,6 +72,9 @@ final class AddSub {
    * @return {@code q} with the new value
    */
   static Quadruple subtract(Quadruple q, Quadruple subtrahend) {
+    if (bothAreNormal(q, subtrahend))                   // The most common case, a single check
+      return subtractNonZeros(q, subtrahend);
+
     if (q.isNaN() || subtrahend.isNaN()) return q.assignNaN(); // NaN - whatever = NaN;
 
     if (q.isInfinite()) {
@@ -98,16 +96,49 @@ final class AddSub {
 
     if (q.isZero()) return q.assign(subtrahend).negate(); // 0 - X = -X
 
-    // Both are regular numbers
+    return subtractNonZeros(q, subtrahend);             // Both are regular numbers, at least one is subnormal
+  } // static Quadruple subtract(Quadruple q, Quadruple subtrahend) {
+
+  /**
+   * Checks whether both operands are normal numbers (neither zero, nor subnormal, nor infinity, nor NaN)
+   * @param q the first operand
+   * @param other the second operand
+   * @return {@code true} if both operands are normal numbers
+   */
+  private static boolean bothAreNormal(Quadruple q, Quadruple other) {
+    final int e1 = q.exponent, e2 = other.exponent;
+    return e1 != 0 && e2 != 0 && e1 != EXPONENT_OF_INFINITY && e2 != EXPONENT_OF_INFINITY;
+  } // private static boolean bothAreNormal(Quadruple q, Quadruple other) {
+
+  /**
+   * Adds a non-zero finite summand to a non-zero finite {@code q}
+   * @param q the instance to operate on
+   * @param summand the value to add
+   * @return {@code q} with the new value
+   */
+  private static Quadruple addNonZeros(Quadruple q, Quadruple summand) {
+    if (q.negative == summand.negative)                 // same signs
+      return addUnsigned(q, summand);                   // Does not affect sign
+    final boolean wasNegative = q.negative;             // signs differ
+    subtractUnsigned(q, summand);                       // Subtracts ignoring sings, returns negative if the summand is greater in magnitude
+    q.negative ^= wasNegative;                          // If signs differ and summand is greater in magnitude, the sign gets inverted
+    return q;
+  } // private static Quadruple addNonZeros(Quadruple q, Quadruple summand) {
+
+  /**
+   * Subtracts a non-zero finite subtrahend from a non-zero finite {@code q}
+   * @param q the instance to operate on
+   * @param subtrahend the value to subtract
+   * @return {@code q} with the new value
+   */
+  private static Quadruple subtractNonZeros(Quadruple q, Quadruple subtrahend) {
     if (q.negative != subtrahend.negative)              // Different signs
       return addUnsigned(q, subtrahend);                // Does not affect sign, -X - Y = -(X + Y), X - (-Y) = X + Y
-    else {
-      final boolean wasNegative = q.negative;           // same sign
-      subtractUnsigned(q, subtrahend);                  // Subtracts irrespective of sings, the result is negative if the subtrahend is greater in magnitude
-      q.negative ^= wasNegative;                        // Minuend was negative and greater in magnitude or positive and less in magnitude than the subtrahend
-    }
+    final boolean wasNegative = q.negative;             // same sign
+    subtractUnsigned(q, subtrahend);                    // Subtracts irrespective of sings, the result is negative if the subtrahend is greater in magnitude
+    q.negative ^= wasNegative;                          // Minuend was negative and greater in magnitude or positive and less in magnitude than the subtrahend
     return q;
-  } // static Quadruple subtract(Quadruple q, Quadruple subtrahend) {
+  } // private static Quadruple subtractNonZeros(Quadruple q, Quadruple subtrahend) {
 
   /* **********************************************************************************
    * Used by addition *****************************************************************
