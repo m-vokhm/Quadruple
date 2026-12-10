@@ -41,46 +41,16 @@ final class Buffers {
     final long[]  BUFFER_3x64_C       = new long[3];
     final long[]  BUFFER_3x64_D       = new long[3];
 
-    final long[]  BUFFER_5x32_A       = new long[5];
     final int[]   BUFFER_5x32_A_INT   = new int[5];
-    final long[]  BUFFER_5x32_B       = new long[5];
     final int[]   BUFFER_5x32_B_INT   = new int[5];
 
     final long[]  BUFFER_6x32_A       = new long[6];
     final long[]  BUFFER_6x32_B       = new long[6];
 
-    final long[]  BUFFER_10x32_A      = new long[10];
     final int[]   BUFFER_10x32_A_INT  = new int[10];
 
     final long[]  BUFFER_12x32        = new long[12];
   }
-
-  /**
-   * Unpacks the value of the two longs, containing 128 bits of a fractional
-   * part of the mantissa, to an "unpacked" buffer, that consists of 5 longs,
-   * the first of which contains the integer part of the mantissa, aka implicit
-   * unity (that is always 1), and the others (the items
-   * {@code buffer[1] -- buffer[4]}) contain 128 bits of the fractional part in
-   * their lower halves (bits 31 - 0), the highest 32 bits in
-   * {@code buffer[1]). @param factHi the higher 64 bits of the fractional part
-   * of the mantissa
-   *
-   * @param mantLo
-   *          the lower 64 bits of the fractional part of the mantissa
-   * @param buffer
-   *          the buffer to hold the unpacked mantissa, should be array of at
-   *          least 5 longs
-   * @return the buffer holding the unpacked value (the same reference as passed
-   *         in as the {@code buffer} parameter
-   */
-  static long[] unpack_To5x32(long mantHi, long mantLo, long[] buffer) {
-    buffer[0] = 1;
-    buffer[1] = mantHi >>> 32;
-    buffer[2] = mantHi & LOWER_32_BITS;
-    buffer[3] = mantLo >>> 32;
-    buffer[4] = mantLo & LOWER_32_BITS;
-    return buffer;
-  } // static long[] unpack_To5x32(long mantHi, long mantLo, long[] buffer) {
 
   /** Unpacks the value of the two longs, containing 128 bits of a fractional part of the mantissa,
    * to an "unpacked" buffer, that consists of 5 ints,

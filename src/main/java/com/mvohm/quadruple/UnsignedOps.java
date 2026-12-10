@@ -41,7 +41,7 @@ final class UnsignedOps {
    * @param sum {@code x + y}
    */
   static long carry(long x, long y, long sum) {
-    return ((x & y) | ((x | y) & ~sum)) >>> 63;
+    return Long.compareUnsigned(sum, x) < 0? 1 : 0;           // x + y wraps around iff the sum is less than x
   } // static long carry(long x, long y, long sum) {
 
   /**
