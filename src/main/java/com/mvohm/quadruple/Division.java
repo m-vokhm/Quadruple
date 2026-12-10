@@ -21,6 +21,7 @@ package com.mvohm.quadruple;
 import static com.mvohm.quadruple.MantissaOps.exponentWouldExceedBounds;
 import static com.mvohm.quadruple.MantissaOps.makeSubnormal;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_ONE;
+import static com.mvohm.quadruple.UnsignedOps.borrow;
 import static com.mvohm.quadruple.UnsignedOps.carry;
 
 /**
@@ -219,16 +220,6 @@ final class Division {
   private static long multiplyHighByDigit(long digit, long x) {
     return Math.multiplyHigh(digit, x) + (x >> 63 & digit);
   } // private static long multiplyHighByDigit(long digit, long x) {
-
-  /**
-   * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
-   * @param x the minuend
-   * @param y the subtrahend
-   * @param difference {@code x - y}
-   */
-  private static long borrow(long x, long y, long difference) {
-    return Long.compareUnsigned(x, y) < 0? 1 : 0;
-  } // private static long borrow(long x, long y, long difference) {
 
   /**
    * Returns the number of the leading zeros of a 128-bit value

@@ -45,6 +45,16 @@ final class UnsignedOps {
   } // static long carry(long x, long y, long sum) {
 
   /**
+   * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
+   * @param x the minuend
+   * @param y the subtrahend
+   * @param difference {@code x - y}
+   */
+  static long borrow(long x, long y, long difference) {
+    return Long.compareUnsigned(x, y) < 0? 1 : 0;
+  } // static long borrow(long x, long y, long difference) {
+
+  /**
    * Multiplies two normalized unsigned 192-bit values (with the most significant bit set),
    * each taken as 3 words starting at the given index of the given array, and puts
    * the higher 192 bits of the normalized product into {@code product[0..2]}.
