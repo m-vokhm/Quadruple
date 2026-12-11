@@ -133,7 +133,7 @@ final class Conversions {
 
   /** The margin for the rough estimate of the binary logarithm of the value */
   private static final int RANGE_MARGIN = 3;
-  /** The limit of the powers of ten in WidePowersOfTen: |k| < 3 * 2^28 */
+  /** The limit of the powers of ten in WidePowersOfTen: {@code |k| < 3 * 2^28} */
   private static final long MAX_TABLE_POWER = 3L << 28;
   /** For the values with |k| >= MAX_TABLE_POWER: the unscaled value is truncated to 120 digits */
   private static final MathContext MC_TO_REDUCE = new MathContext(120, RoundingMode.DOWN);

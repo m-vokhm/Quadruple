@@ -3,6 +3,25 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.2.4 (2026-12)
+
+Faster arithmetic and conversions from and to `BigDecimal`; no changes in the API,
+the results of the arithmetic are the same bit for bit.
+
+- Multiplication is about 5 times faster, division almost 4 times, the square root about 16 times.
+  They now operate on 64-bit words in local variables instead of arrays of 32-bit words,
+  and no longer use thread-local buffers. Division computes the quotient by multiplying by the reciprocal
+  of the divisor, and the square root starts from `Math.sqrt()`; both are corrected by the exact remainder,
+  so that the results remain correctly rounded.
+- Addition is a few percent faster in the common case of two normal operands.
+- `bigDecimalValue()` is about 25 times faster, `assign(BigDecimal)` and `Quadruple(BigDecimal)`
+  about 10 times faster for long values and about 80 times for short ones. Instead of `BigDecimal` arithmetic
+  with great powers of two, they now multiply by powers of ten from a new table with 512-bit mantissas.
+  The results of `bigDecimalValue()` are the same; `assign(BigDecimal)` now rounds down some values
+  that are below the midpoint between two adjacent `Quadruple` values by less than `1e-40` of the unit
+  of the last bit, which were rounded up (either is allowed by the documentation).
+- The library is compiled with `--release 17`, which guarantees that it uses only the API of Java 17.
+
 ## 1.2.3 (2026-12)
 
 Faster conversions between strings and `Quadruple`; no changes in the API or in the syntax of strings.

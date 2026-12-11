@@ -76,19 +76,21 @@ The last column shows how many times the instance methods are faster than `BigDe
 
 | Operation          | Quadruple, instance | Quadruple, static | BigDecimal | Ratio |
 |--------------------|--------------------:|------------------:|-----------:|------:|
-| Addition           |                6.83 |              7.79 |        193 |    28 |
-| Subtraction        |                6.75 |              8.16 |        186 |    28 |
-| Multiplication     |                64.4 |              65.5 |        219 |   3.4 |
-| Division           |                99.2 |               101 |        236 |   2.4 |
-| Square root        |                 559 |               542 |       3097 |   5.5 |
-| Parsing, 40 digits |                 200 |                 — |        255 |   1.3 |
-| `toString()`       |                 170 |                 — |        455 |   2.7 |
+| Addition           |                6.65 |              7.85 |        188 |    28 |
+| Subtraction        |                6.64 |              7.91 |        195 |    29 |
+| Multiplication     |                12.4 |              12.7 |        221 |    18 |
+| Division           |                27.0 |              28.1 |        241 |   8.9 |
+| Square root        |                30.1 |              31.1 |       3128 |   104 |
+| Parsing, 40 digits |                 194 |                 — |        259 |   1.3 |
+| `toString()`       |                 162 |                 — |        461 |   2.8 |
 
 ![Time per operation, ns: Quadruple versus BigDecimal](images/Arithmetic_time.svg)
 
 Conversions from and to strings are faster than those of `BigDecimal`, although, unlike `BigDecimal`,
 `Quadruple` converts the value between the decimal and the binary forms. Parsing is done by the instance method
-`assign(String)` and does not use heap memory.
+`assign(String)` and does not use heap memory. The conversion of a `BigDecimal` to `Quadruple` takes about 55 ns
+for values of up to 19 digits and about 260 ns for 100-digit ones, the conversion back (`bigDecimalValue()`,
+100 digits) about 205 ns.
 
 The immutable nature of `BigDecimal` means that each arithmetic operation creates new objects:
 in these benchmarks, from 450 to 560 bytes per operation for the four basic operations, and about 6000 bytes
@@ -108,10 +110,10 @@ to the instance methods.
 
 | Operation      | Quadruple, instance:<br>clock / CPU | Quadruple, static:<br>clock / CPU | BigDecimal:<br>clock / CPU | Ratio:<br>clock / CPU |
 |----------------|------------:|------------:|-----------:|---------:|
-| Addition       | 17.9 / 18.0 | 21.1 / 25.9 |  222 / 627 |  12 / 35 |
-| Subtraction    | 18.7 / 18.7 | 21.8 / 27.5 |  245 / 735 |  13 / 39 |
-| Multiplication | 67.0 / 67.2 | 78.6 / 82.8 |  265 / 731 | 4.0 / 11 |
-| Division       |   106 / 106 |   120 / 130 |  268 / 666 | 2.5 / 6.3 |
+| Addition       | 18.7 / 18.7 | 22.2 / 27.6 |  234 / 675 |  13 / 36 |
+| Subtraction    | 18.2 / 18.2 | 22.4 / 27.8 |  247 / 701 |  14 / 38 |
+| Multiplication | 19.4 / 19.5 | 21.7 / 26.7 |  261 / 712 |  13 / 37 |
+| Division       | 48.3 / 48.5 | 58.6 / 64.3 |  283 / 701 | 5.9 / 14 |
 
 ![Total CPU time per operation on arrays of 4M elements, ns: Quadruple versus BigDecimal](images/Large_arrays_CPU_time.svg)
 

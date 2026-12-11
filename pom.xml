@@ -6,7 +6,7 @@
   
   <groupId>com.mvohm.quadruple</groupId>
   <artifactId>Quadruple</artifactId>
-  <version>1.2.4-SNAPSHOT</version>
+  <version>1.2.4</version>
   <name>Quadruple, 128-bit floating-point arithmetics</name>
   <url>https://github.com/m-vokhm/Quadruple</url>
   <description>128-bit floating-point arithmetics</description>
@@ -15,8 +15,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.10.2</junit.version>
-    <maven.compiler.source>17</maven.compiler.source>
-    <maven.compiler.target>17</maven.compiler.target>
+    <maven.compiler.release>17</maven.compiler.release>
     <!-- JUnit tags excluded by default; run slow tests with -Dtest.excludedGroups=none -Dgroups=slow -->
     <test.excludedGroups>slow</test.excludedGroups>
   </properties>
@@ -88,8 +87,7 @@
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
-          <source>17</source>
-          <target>17</target>
+          <release>17</release>
         </configuration>
       </plugin>
       
