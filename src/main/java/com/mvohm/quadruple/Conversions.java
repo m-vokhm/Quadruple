@@ -18,7 +18,6 @@
 
 package com.mvohm.quadruple;
 
-import static com.mvohm.quadruple.MantissaOps.makeSubnormal;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
@@ -26,13 +25,14 @@ import static com.mvohm.quadruple.Quadruple.EXP_0D;
 import static com.mvohm.quadruple.Quadruple.HIGH_BIT;
 import static com.mvohm.quadruple.Quadruple.LOG2_10;
 import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
-import static com.mvohm.quadruple.Quadruple.MAX_EXP10;
-import static com.mvohm.quadruple.Quadruple.MAX_VALUE;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.nio.ByteOrder;
 
 /**
  * Implementation of the conversions to and from {@code BigDecimal} and IEEE-754 quadruple,
@@ -58,34 +58,6 @@ final class Conversions {
   private static final long IEEE754_INFINITY_LEAD         = 0x7FFF_0000_0000_0000L;
   private static final long IEEE754_EXPONENT_MASK         = 0x7FFF_0000_0000_0000L;
 
-  /** Approximate value of log<sub>2</sub>(e) */
-  private static final double LOG2_E                      = 1/Math.log(2.0);
-
-  /* */
-  private static final MathContext MC_120_HALF_EVEN       = new MathContext(120, RoundingMode.HALF_EVEN);
-
-  private static final MathContext MC_40_HALF_EVEN        = new MathContext(40, RoundingMode.HALF_EVEN);
-
-  /* */
-  private static final MathContext MC_20_HALF_EVEN        = new MathContext(20, RoundingMode.HALF_EVEN);
-
-  /** BigDecimal value of 0.5 */
-  private static final BigDecimal HALF_OF_ONE             = new BigDecimal("0.5");
-
-  /** BigDecimal value of 2 */
-  private static final BigDecimal BD_TWO                  = new BigDecimal("2");
-
-  /** Exact BigDecimal value of 2^63 */
-  private static final BigDecimal TWO_RAISED_TO_63        = new BigDecimal( "9223372036854775808"); // 2^63
-
-  /** Exact BigDecimal value of 2^64 */
-  private static final BigDecimal TWO_RAISED_TO_64        = new BigDecimal("18446744073709551616"); // 2^64
-
-  /** 2^100_000_000 */
-  private static final BigDecimal TWO_RAISED_TO_1E8 = // 2^100_000_000 == BD_TWO.pow(100_000_000, new MathContext(80, RoundingMode.HALF_EVEN)) ==
-  //  new BigDecimal("3.6846659369804587632090923909842219150699658122675497084939429616965837768179883E+30102999");
-      new BigDecimal("3.6846659369804587632090923909842219150699658122675497084939429616965837768179882661472291330278812763136896778414689207236912875516200052340E+30102999");
-
   /**
    * Implements {@link Quadruple#assign(BigDecimal)}.
    * @param q the instance to operate on
@@ -93,44 +65,133 @@ final class Conversions {
    * @return {@code q} with the new value
    */
   static Quadruple assign(Quadruple q, BigDecimal value) {
-
     if (value.signum() == 0) return q.assignZero();
     q.negative = value.signum() < 0;
-    if ((long)value.precision() - value.scale() - 1 > MAX_EXP10)  // The exponent of the leading digit (may not fit in int):
-      return q.assignInfinity(false);                   // the value >= 1e646456994 > MAX_VALUE
 
-    value = value.stripTrailingZeros();                 // Eliminates extra work and thus speeds up in some cases
-    if (q.negative) value = value.negate();
+    BigInteger unscaled = value.unscaledValue().abs();  // U, value = U * 10^k
+    final long k = -(long)value.scale();
+    final long bits = unscaled.bitLength();             // b, 2^(b-1) <= U < 2^b
 
-    long exp2 = findBinaryExponent(value);              // Binary exponent, unbiased, = floor(log2(value))
-    if (!inAcceptableRange(exp2))                       // May the value fit in the range?
-      return assignBoundaryValue(q, exp2);              // no, return 0 or Infinity
+    final double log2 = bits + k * LOG2_10;             // log2(value) is in [log2 - 1, log2)
+    if (log2 - 1 - RANGE_MARGIN >= EXPONENT_OF_MAX_VALUE - EXPONENT_BIAS + 1)  // >= 2^(max. exponent + 1), surely
+      return q.assignInfinity(false);
+    if (log2 + RANGE_MARGIN <= -(long)EXPONENT_BIAS - 128)  // <= MIN_VALUE / 2 = 2^(-bias - 128), surely
+      return q.assignZero(false);
+    if (Math.abs(k) >= MAX_TABLE_POWER)                 // Possible only for U with hundreds of millions of digits
+      return assign(q, value.round(MC_TO_REDUCE));      // The error of the truncation is negligible, see below
 
-    final boolean expNegative = exp2 < 0;
-    exp2 = Math.abs(exp2);
+    final int n = (int)Math.min(MAX_MANT_WORDS, (bits + 63) >>> 6);
+    final long[] mant = mantissaOf(unscaled, bits, n);  // W, U ~= W * 2^(b - 64 * n)
+    final long[] power = new long[WidePowersOfTen.ENTRY_SIZE - 1];
+    final long powerExp = wideTenToPower(k, power);     // 10^k ~= M * 2^(p - 511)
+    final long[] product = new long[n + POWER_WORDS];   // R = W * M', M' = the higher POWER_WORDS words of M, exactly
+    UnsignedOps.multiplyFull(mant, 0, n, power, 0, POWER_WORDS, product);
+    // value ~= R * 2^s, s = (b - 64 * n) + (p - (64 * POWER_WORDS - 1)), since 10^k ~= M' * 2^(p - (64 * POWER_WORDS - 1));
+    // W >= 2^(64 * n - 1) and M' >= 2^(64 * POWER_WORDS - 1), so the highest bit of R is
+    final long topBit = 64 * (n + POWER_WORDS) - 2 + (product[product.length - 1] < 0 ? 1 : 0); // t
+    long exponent = topBit + (bits - 64 * n) + (powerExp - (64 * POWER_WORDS - 1)) + EXPONENT_BIAS;  // e = t + s + bias
 
-    BigDecimal mant2 = findBinaryMantissa(value, exp2, expNegative);  // Binary mantissa as BigDecimal
-
-    if (mant2.compareTo(BigDecimal.ONE) < 0) {          // Correct possible logarithm inaccuracy
-      mant2 = mant2.multiply(BD_TWO);
-      exp2 += expNegative? 1 : -1;
-    } else if (mant2.compareTo(BD_TWO) >= 0) {
-      mant2 = mant2.divide(BD_TWO);
-      exp2 += expNegative? -1 : 1;
+    long lowBit = topBit - 128;                         // L, the lowest bit of the mantissa
+    if (exponent > EXPONENT_OF_MAX_VALUE)
+      return q.assignInfinity(false);
+    if (exponent <= 0) {                                // Subnormal: the mantissa is shifted right by 1 - e
+      lowBit += 1 - exponent;
+      if (lowBit > topBit + 1)                          // < MIN_VALUE / 4
+        return q.assignZero(false);
+      exponent = 0;
     }
 
-    exp2 = assigndMantValue(q, mant2, exp2, expNegative); // assigns the mantissa to mantHi, mantLo. May round up and correct exp2
-    exp2 = (expNegative? -exp2 : exp2) + EXPONENT_BIAS; // Make it biased
+    long mantLo = bitsOf(product, lowBit);
+    long mantHi = bitsOf(product, lowBit + 64);         // For a normal value, the bit t (the implicit unity) is not included
+    if (roundsUpHalfUp(bitsOf(product, lowBit - 64), bitsOf(product, lowBit - 128), bitsOf(product, lowBit - 192))
+        && ++mantLo == 0 && ++mantHi == 0)
+      exponent++;                                       // 1.11..1 -> 10.00..0, or the greatest subnormal -> MIN_NORMAL
+    if (exponent > EXPONENT_OF_MAX_VALUE)
+      return q.assignInfinity(false);
 
-    if (exp2 <= 0)                                      // subnormal
-      exp2 = makeSubnormal(q, exp2);
-    q.exponent = (int)exp2;
-
-    if (q.exponent == EXPONENT_OF_INFINITY)                          // if after rounding up, it has grown up to Infinity
-      q.mantHi = q.mantLo = 0;
-
+    q.exponent = (int)exponent;
+    q.mantHi = mantHi;
+    q.mantLo = mantLo;
     return q;
   } // static Quadruple assign(Quadruple q, BigDecimal value) {
+
+  /*
+   * assign(BigDecimal): the value U * 10^k is computed as R * 2^s, where R = W * M (exactly),
+   * W is the higher bits of U (at most MAX_MANT_WORDS words, the rest are truncated),
+   * and M is the mantissa of 10^k from WidePowersOfTen.
+   *
+   * Error: the truncation of U to MAX_MANT_WORDS words gives a relative error less than 2^-319 (downwards),
+   * the power of ten, being a product of at most 7 entries, each rounded to the nearest 512-bit value,
+   * with each product truncated to 512 bits, has a relative error less than 2^-507, and its truncation
+   * to POWER_WORDS words adds less than 2^-383. So the error of the result is less than 2^-318 * 2^129 = 2^-189
+   * of its ulp (the mantissa has 129 bits; a subnormal one has less, and the error in its ulps is even smaller).
+   * The truncation of the digits of U beyond MC_TO_REDUCE (if any) adds a relative error less than 10^-119 = 2^-395.
+   * The javadoc requires rounding up for the values at the midpoint between two adjacent Quadruple values
+   * and above it, and rounding down for the values below the midpoint by more than 1e-40 ulp (~2^-133),
+   * so the computed value gets rounded up if the discarded part is >= 1/2 - 2^-160 ulp.
+   */
+
+  /** The margin for the rough estimate of the binary logarithm of the value */
+  private static final int RANGE_MARGIN = 3;
+  /** The limit of the powers of ten in WidePowersOfTen: |k| < 3 * 2^28 */
+  private static final long MAX_TABLE_POWER = 3L << 28;
+  /** For the values with |k| >= MAX_TABLE_POWER: the unscaled value is truncated to 120 digits */
+  private static final MathContext MC_TO_REDUCE = new MathContext(120, RoundingMode.DOWN);
+  /** The maximum number of words of U used (the lower bits are truncated) */
+  private static final int MAX_MANT_WORDS = 5;
+  /** The number of the higher words of the mantissa of the power of ten used */
+  private static final int POWER_WORDS = 6;
+  /** Reads 8 bytes of a byte array as a big-endian long */
+  private static final VarHandle BIG_ENDIAN_LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
+  /** The lowest word of 1/2 - 2^-160 as a 192-bit binary fraction (the higher two words are 0x7FF..F and 0xFF..F) */
+  private static final long ROUNDING_THRESHOLD_WORD_0 = 0xFFFF_FFFF_0000_0000L;
+
+  /**
+   * Returns the higher bits of {@code unscaled}, normalized: {@code n} words, most significant first,
+   * with the highest bit set, so that {@code unscaled ~= result * 2^(bits - 64 * n)} (the lower bits are truncated)
+   * @param unscaled a positive value
+   * @param bits the bit length of {@code unscaled}
+   * @param n {@code min(MAX_MANT_WORDS, ceil(bits / 64))}
+   */
+  private static long[] mantissaOf(BigInteger unscaled, long bits, int n) {
+    final long[] mant = new long[n];
+    if (bits < 64) {
+      mant[0] = unscaled.longValue() << (64 - bits);
+      return mant;
+    }
+    if (bits > 64 * (MAX_MANT_WORDS + 1)) {             // Leave the higher MAX_MANT_WORDS + 1 words
+      unscaled = unscaled.shiftRight((int)(bits - 64 * (MAX_MANT_WORDS + 1)));
+      bits = 64 * (MAX_MANT_WORDS + 1);
+    }
+    final byte[] bytes = unscaled.toByteArray();        // Big-endian, may have a leading zero byte
+    final int m = (int)((bits + 63) >>> 6);             // The number of words, n or n + 1
+    final long[] words = new long[m + 1];               // Most significant first, padded with a zero word
+    int end = bytes.length;
+    for (int w = m - 1; w > 0; w--) {                   // All but the highest one, 8 bytes each, from the end
+      end -= 8;
+      words[w] = (long)BIG_ENDIAN_LONGS.get(bytes, end);
+    }
+    final int topBytes = (int)((bits + 7) >>> 3) - 8 * (m - 1);  // The significant bytes of the highest word, 1..8
+    final long top = end >= 8 ? (long)BIG_ENDIAN_LONGS.get(bytes, end - 8)  // The highest word is in bytes[0..end)
+                              : (long)BIG_ENDIAN_LONGS.get(bytes, 0) >>> (64 - 8 * end);  // bytes.length >= 8, since bits >= 64
+    words[0] = top & -1L >>> (64 - 8 * topBytes);       // Without the sign byte, if any
+    final int shift = Long.numberOfLeadingZeros(words[0]);  // To normalize
+    for (int w = 0; w < n; w++)
+      mant[w] = shift == 0 ? words[w] : words[w] << shift | words[w + 1] >>> (64 - shift);
+    return mant;
+  } // private static long[] mantissaOf(BigInteger unscaled, long bits, int n) {
+
+  /**
+   * Decides the rounding half-up by the discarded part, which is {@code >= 1/2 - 2^-160} for the rounding up
+   * @param fract2 the higher word of the discarded part (a binary fraction)
+   * @param fract1 the next word
+   * @param fract0 the next word
+   * @return {@code true} if the mantissa is to be incremented
+   */
+  private static boolean roundsUpHalfUp(long fract2, long fract1, long fract0) {
+    return fract2 < 0                                   // >= 1/2
+        || fract2 == Long.MAX_VALUE && fract1 == -1L && Long.compareUnsigned(fract0, ROUNDING_THRESHOLD_WORD_0) >= 0;
+  } // private static boolean roundsUpHalfUp(long fract2, long fract1, long fract0) {
 
   /**
    * Implements {@link Quadruple#bigDecimalValue()}.
@@ -450,138 +511,6 @@ final class Conversions {
         0;                                                        // and its mantissa is 0 (only the implicit unity)
     return q;
   } // static Quadruple makeQuadOfSubnormDoubleAsLong(Quadruple q, long doubleAsLong) {
-
-  // Used by assign(BigDecimal) and bigDecimalValue()
-
-  /**
-   * Calculates a value of the unbiased binary exponent of the given value ({@code floor(log2(value))})
-   * and returns it as a {@code long}. Due to rounding errors, the result may differ from the true exponent value
-   * by +/-1.
-   * @param value the value whose exponent we need to find
-   * @return unbiased binary exponent of the given value
-   */
-  private static long findBinaryExponent(BigDecimal value) {
-    final int exp10 = value.precision() - value.scale() - 1;             // floor(log10(value))
-    final double mant10d = value.divide( raise10toPower(exp10), MC_20_HALF_EVEN).doubleValue(); // Decimal mantissa, in range [1.0, 10.0)
-    return (long) Math.floor( exp10 * LOG2_10 + log2(mant10d) );   // Binary exponent = floor(log2(value))
-  } // private static long findBinaryExponent(BigDecimal value) {
-
-  /**
-   * Raises {@code BigDecimal} value of {@code 10.0} to power exp10
-   * @param exp10 the power to raise to
-   * @return {@code BigDecimal} value of 10.0<sup>exp10}</sup>
-   */
-  private static BigDecimal raise10toPower(int exp10) {
-    return BigDecimal.ONE.scaleByPowerOfTen(exp10);
-  } // private static BigDecimal raise10toPower(int exp10) {
-
-  /**
-   * Calculates log<sub>2</sub> of the given x
-   * @param x argument that can't be 0
-   * @return the value of log<sub>2</sub>(x)
-   */
-  private static double log2(double x) {
-    // x can't be 0
-    return LOG2_E * Math.log(x);
-  } // static double log2(double x) {
-
-  /**
-   * Preliminary checks whether a value with the given binary exponent may belong
-   * to the range that is acceptable for {@code Quadruple}. For this purpose,
-   * the exponent value exceeding the strict limits of the allowed range by +/-1 is considered
-   * permissible, since it may get adjusted later.
-   * @param unbiasedExp the unbiased binary exponent of the value
-   * @return {@code true} if the exponent, being converted to biased form, falls within the range
-   * <span class="nowrap">{@code -129 < exp < EXPONENT_OF_MAX_VALUE + 1},</span> {@code false} otherwise
-   */
-  private static boolean inAcceptableRange(long unbiasedExp) {
-    final long exponent = unbiasedExp + EXPONENT_BIAS;           // exp2 unbiased - bias it
-    if ((exponent   < -129) || (exponent > EXPONENT_OF_MAX_VALUE + 1))
-      return false;
-    return true;
-  } // private static boolean inAcceptableRange(long unbiasedExp) {
-
-  /**
-   * For values of the unbiased binary exponent, corresponding to Quadruple values that would exceed
-   * the acceptable range, assigns to {@code q} corresponding boundary values -- {@code 0} or {@code Infinity) -- without affecting the sign.
-   * @param q the instance to operate on
-   * @param unbiasedExp
-   * @return {@code q} of Quadruple with the value of: 0 or -0 if the exponent value is less than -129,
-   * Infinity or -Infinity, if the exponent is greater than EXPONENT_OF_MAX_VALUE + 1, and unchanged value in other cases
-   * @param unbiasedExp the unbiased binary exponent of the value
-   * @see #inAcceptableRange(long)
-   */
-  private static Quadruple assignBoundaryValue(Quadruple q, long unbiasedExp) {
-    final long exponent = unbiasedExp + EXPONENT_BIAS;           // exp2 unbiased - bias it
-    if (exponent   < -129)
-      return q.assignZero(false);
-    if (exponent > EXPONENT_OF_MAX_VALUE + 1)
-      return q.assignInfinity(false);
-    return q;
-  } // private static Quadruple assignBoundaryValue(Quadruple q, long unbiasedExp) {
-
-  /**
-   * Finds the binary mantissa of the given value: <br>
-   * {@code mant = value / 2^exp2} for non-negative values of exp2,}<br>
-   * {@code mant = value * 2^exp2} for negative values of exp2.}<br>
-   * If {@code exp2} is found correctly, result falls in the range [1.0, 2.0)
-   * @param value a value whose mantissa is to be found (non-negative)
-   * @param exp2 the magnitude (absolute value) of the unbiased binary exponent of the value
-   * @param negExp a flag signifying that the real exponent is negative (i.e. the value < 1.0)
-   * @return the binary mantissa of the value
-   */
-  private static BigDecimal findBinaryMantissa(BigDecimal value, long exp2, boolean negExp) {
-    final BigDecimal pow2 = twoRaisedTo(exp2);                      // power of 2
-    return (negExp)?  value.multiply(pow2, MC_120_HALF_EVEN) :  // binary mantissa
-                      value.divide(pow2, MC_120_HALF_EVEN);
-  } // private static BigDecimal findBinaryMantissa(BigDecimal value, long exp2, boolean negExp) {
-
-  /**
-   * Raises {@code BigDecimal} value {@code 2.0} to the given power and returns the result
-   * @param exp2 the power to raise to
-   * @return {@code BigDecimal} value of {@code 2^exp2}
-   */
-  private static BigDecimal twoRaisedTo(long exp2) {
-    final int _1e8 = 100_000_000;             // We can't raise a BigDecimal to a power >= 1_000_000_000 directly
-    return exp2 <= _1e8?
-        BD_TWO.pow((int)exp2, MC_120_HALF_EVEN) :
-        TWO_RAISED_TO_1E8.pow((int)(exp2 / _1e8), MC_120_HALF_EVEN )
-                       .multiply(BD_TWO.pow((int)(exp2 % _1e8), MC_120_HALF_EVEN), MC_120_HALF_EVEN);
-  } // private static BigDecimal twoRaisedTo(long exp2) {
-
-  /** Assigns the value of the binary mantissa to the fields mantHi, mantLo of {@code q}.
-   * if the remainder that is to be lopped-off is >= 0.5 * 2^-128 and the value is not subnormal,
-   * the mantissa gets incremented and the exponent may be adjusted in the case of overflow.
-   * @param q the instance to operate on
-   * @param mant2 the binary mantissa of the value
-   * @param exp2 the magnitude (absolute value) of the binary exponent of the value
-   * @param negExp a flag signifying that original exponent was negative (to distinguish subnormal values)
-   * @return the value of exp2 (may have been adjusted in case of rounding-up)
-   */
-  private static long assigndMantValue(Quadruple q, BigDecimal mant2, long exp2, boolean negExp) {
-    BigDecimal fractPart = mant2.subtract(BigDecimal.ONE).multiply(TWO_RAISED_TO_64); // fract. part * 2^64
-    q.mantHi = fractPart.longValue();                                          // Higher 64 bits of mantissa
-
-    fractPart = fractPart.subtract(new BigDecimal(Long.toUnsignedString(q.mantHi))).multiply(TWO_RAISED_TO_64); // lower 64 bits
-    q.mantLo = fractPart.longValue();
-
-    // 20.09.22 18:14:37 1 + 2^-129 * (n + 0.499...) will round up
-    fractPart = fractPart.subtract(new BigDecimal(Long.toUnsignedString(q.mantLo)), MC_40_HALF_EVEN); // Fraction left after multiplying by 2^128
-
-    // For subnormal values, negExp == true and exp2 >= Integer.MAX_VALUE
-    // Don't round them up, makeSubnormal will do it --
-    // unless the fractPart >= 1. fractPart may get rounded up to 1.0 for some subnormal values, since the value of mant2 may occur
-    // 1.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
-    // in the cases where it should be 2.0, due to the imprecision of twoRaisedTo()
-    if (    (!negExp || exp2 < Integer.MAX_VALUE)     // Not a subnormal
-         || fractPart.compareTo(BigDecimal.ONE) >= 0  // Or fractPart >= 1.0 (as a result of rounding of 0.9999999999...
-       ) {
-      if (fractPart.compareTo(HALF_OF_ONE) >= 0)
-        if (++q.mantLo == 0 && ++q.mantHi == 0)       //  Rounding up
-        exp2 += negExp? -1 : 1;                       // Overflow, adjust exponent
-    }
-    return exp2;
-  } // private static long assigndMantValue(Quadruple q, BigDecimal mant2, long exp2, boolean negExp) {
 
   // Used by bigDecimalValue()
 
