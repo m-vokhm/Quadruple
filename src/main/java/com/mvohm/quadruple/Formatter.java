@@ -42,7 +42,7 @@ final class Formatter {
    * the closest to an integer is {@code e * log10(2)} for {@code e = ±1923400330}, at 1.2e-11 from it,
    * which is beyond the precision of a {@code double} computation).
    */
-  private static final long LOG10_2_FIXED = 0x4d10_4d42_7de7_fbccL;
+  static final long LOG10_2_FIXED = 0x4d10_4d42_7de7_fbccL;
 
   /** Powers of ten that fit in a long, 10^0 .. 10^18 */
   private static final long[] LONG_POWERS_OF_10 = {
@@ -135,7 +135,7 @@ final class Formatter {
    * @param mant a buffer of 4 longs for the mantissa
    * @return the unbiased binary exponent of the value
    */
-  private static long normalizedMantissa(Quadruple q, long[] mant) {
+  static long normalizedMantissa(Quadruple q, long[] mant) {
     long mantHi = q.mantHi, mantLo = q.mantLo;
     if (q.exponent != 0) {                                           // Normal: 1.mantissa * 2^(exponent - bias)
       mant[0] = HIGH_BIT | mantHi >>> 1;

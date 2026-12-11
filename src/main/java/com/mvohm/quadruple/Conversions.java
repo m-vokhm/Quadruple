@@ -23,11 +23,14 @@ import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
 import static com.mvohm.quadruple.Quadruple.EXP_0D;
+import static com.mvohm.quadruple.Quadruple.HIGH_BIT;
 import static com.mvohm.quadruple.Quadruple.LOG2_10;
+import static com.mvohm.quadruple.Quadruple.LOWER_32_BITS;
 import static com.mvohm.quadruple.Quadruple.MAX_EXP10;
 import static com.mvohm.quadruple.Quadruple.MAX_VALUE;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
 
@@ -60,8 +63,6 @@ final class Conversions {
 
   /* */
   private static final MathContext MC_120_HALF_EVEN       = new MathContext(120, RoundingMode.HALF_EVEN);
-  /** = new MathContext(100, RoundingMode.HALF_EVEN) */
-  private static final MathContext MC_100_HALF_EVEN       = new MathContext(100, RoundingMode.HALF_EVEN);
 
   private static final MathContext MC_40_HALF_EVEN        = new MathContext(40, RoundingMode.HALF_EVEN);
 
@@ -140,19 +141,216 @@ final class Conversions {
     checkNaNInfinity(q);                                // Throws exception if the value is not convertible
     if (q.isZero()) return BigDecimal.ZERO;
 
-    BigDecimal result = buildBDMantissa(q);             // binary mantissa (in range 1.0 - 1.999..)
+    final long[] mant = new long[4];                    // Only the higher 3 words are used, the 4th one is 0
+    final long exp2 = Formatter.normalizedMantissa(q, mant);  // x = mant * 2^(exp2 - 255)
+    long exp10 = Math.multiplyHigh(exp2, Formatter.LOG10_2_FIXED);  // c = floor(exp2 * log10(2))
 
-    final int exponent = q.unbiasedExponent();          // Binary exponent in normal (unbiased) form
-    final boolean expNegative = exponent < 0;
-    final BigDecimal powerOf2 = twoRaisedTo(Math.abs(exponent));  // 2^|exp2|
+    final long[] product = new long[PRODUCT_WORDS];
+    final long[] digits = new long[DIGIT_WORDS];
+    long fractBits = scaleByPowerOfTen(mant, exp2, BD_DIGITS - 1 - exp10, product);  // G = x * 10^(99 - c)
+    integerPart(product, fractBits, digits);
+    if (compare(digits, TEN_TO_100) >= 0) {             // G >= 10^100, so x >= 10^(c + 1): 100 digits need 10^(98 - c)
+      exp10++;
+      fractBits = scaleByPowerOfTen(mant, exp2, BD_DIGITS - 1 - exp10, product);
+      integerPart(product, fractBits, digits);
+    }
 
-    // Limit precision with some reasonable value, say, 45 digits after the point
-    if (expNegative)   result = result.divide(powerOf2, MC_100_HALF_EVEN);     // mantissa * 2^|exp2|
-    else               result = result.multiply(powerOf2, MC_100_HALF_EVEN);  // mantissa / 2^|exp2|
-
-    result = result.stripTrailingZeros();
-    return q.negative? result.negate() : result;
+    if (roundsUp(bitsOf(product, fractBits - 64), bitsOf(product, fractBits - 128), digits[0]))
+      increment(digits);                                // May become 10^100, that's OK: it's 1 followed by zeros
+    final long scale = BD_DIGITS - 1 - exp10 - stripZeros(digits);  // x ~= digits * 10^-scale
+    return toBigDecimal(q.negative, digits, (int)scale);
   } // static BigDecimal bigDecimalValue(Quadruple q) {
+
+  /*
+   * bigDecimalValue(): for x = M * 2^e, with c = floor(e * log10(2)) (exact, see Formatter.LOG10_2_FIXED),
+   * the decimal exponent of x is either c or c + 1. G = x * 10^(99 - c) is computed using WidePowersOfTen:
+   * if its integer part is less than 10^100, it is the 100 digits of the result, otherwise G is recomputed
+   * with c + 1. The fractional part of G decides the rounding.
+   *
+   * Error: the power of ten is a product of at most 7 entries of the table, each rounded to the nearest 512-bit value,
+   * with each product truncated to 512 bits, and the product M * 10^k is computed exactly,
+   * so the relative error of G is less than 16 * 2^-511, and since G < 2^337, the absolute error is less than 2^-170.
+   * The javadoc allows either rounding for the values closer than 1e-20 to the midpoint between two 100-digit decimals,
+   * and requires the exact midpoints to be rounded to even. So the values within NEAR_HALF = 2^-72 (2e-22) of a midpoint
+   * are treated as midpoints and rounded to even, the rest are rounded to the nearest, and the error can't affect either.
+   */
+
+  /** The number of significant digits of the result of bigDecimalValue() */
+  private static final int BD_DIGITS = 100;
+  /** The number of words of the product {@code M * 10^k}: 3 words of the mantissa and 8 words of the power of ten */
+  private static final int PRODUCT_WORDS = 11;
+  /** The number of words of the integer part of G, {@code < 2 * 10^100 < 2^337} */
+  private static final int DIGIT_WORDS = 6;
+  /** 10^100, least significant word first */
+  private static final long[] TEN_TO_100 = wordsOf(BigInteger.TEN.pow(BD_DIGITS), DIGIT_WORDS);
+
+  /** The levels of {@link WidePowersOfTen}: the shift of the bit field of {@code |k|} that indexes the level */
+  private static final int[] LEVEL_SHIFTS = {0, 8, 12, 16, 20, 24, 28};
+  /** The levels of {@link WidePowersOfTen}: the mask of the bit field of {@code |k|} that indexes the level */
+  private static final int[] LEVEL_MASKS  = {0xFF, 0xF, 0xF, 0xF, 0xF, 0xF, 0x3};
+  /** The levels of {@link WidePowersOfTen}: the index of the first entry of the level */
+  private static final int[] LEVEL_STARTS = {0, 256, 272, 288, 304, 320, 336};
+
+  private static long[] wordsOf(BigInteger value, int count) {
+    final long[] words = new long[count];
+    for (int i = 0; i < count; i++)
+      words[i] = value.shiftRight(64 * i).longValue();
+    return words;
+  } // private static long[] wordsOf(BigInteger value, int count) {
+
+  /**
+   * Multiplies {@code x = mant * 2^(exp2 - 255)} by {@code 10^k} and puts the product into {@code product}
+   * (least significant word first), as a fixed-point number with the returned number of fractional bits
+   * @param mant the normalized mantissa, the higher 3 words are used
+   * @param exp2 the binary exponent of x
+   * @param k the power of ten, {@code |k| < 3 * 2^28}
+   * @param product a buffer of {@link #PRODUCT_WORDS} words for the result
+   * @return the number of fractional bits in the product, so that {@code x * 10^k ~= product * 2^-result}
+   */
+  private static long scaleByPowerOfTen(long[] mant, long exp2, long k, long[] product) {
+    final long[] power = new long[WidePowersOfTen.ENTRY_SIZE - 1];
+    final long powerExp = wideTenToPower(k, power);     // 10^k ~= power * 2^(powerExp - 511)
+    UnsignedOps.multiplyFull(mant, 0, 3, power, 0, power.length, product);  // mant[0..2] = mant * 2^-64
+    return (255 - 64) + 511 - exp2 - powerExp;
+  } // private static long scaleByPowerOfTen(long[] mant, long exp2, long k, long[] product) {
+
+  /**
+   * Finds {@code 10^k} as a product of at most 7 entries of {@link WidePowersOfTen}
+   * @param k the power of ten, {@code |k| < 3 * 2^28}
+   * @param power a buffer of 8 longs to hold the normalized 512-bit mantissa of the result
+   * @return the binary exponent of the result: {@code 10^k ~= power * 2^(exp - 511)}
+   */
+  private static long wideTenToPower(long k, long[] power) {
+    final long[] table = k >= 0 ? WidePowersOfTen.POS_POWERS_OF_10 : WidePowersOfTen.NEG_POWERS_OF_10;
+    final long absK = Math.abs(k);
+    power[0] = HIGH_BIT;                                // 1.0, for k == 0
+    for (int w = 1; w < power.length; w++)
+      power[w] = 0;
+    long exp = 0;
+    boolean first = true;
+    for (int level = 0; level < LEVEL_SHIFTS.length; level++) {
+      final int i = (int)(absK >>> LEVEL_SHIFTS[level]) & LEVEL_MASKS[level];
+      if (i == 0) continue;                             // 10^0, nothing to multiply by
+      final int idx = (LEVEL_STARTS[level] + i) * WidePowersOfTen.ENTRY_SIZE;  // The entry: exponent, 8 words of mantissa
+      if (first) {                                      // The first non-trivial entry
+        System.arraycopy(table, idx + 1, power, 0, power.length);
+        exp = table[idx];
+        first = false;
+      } else {
+        exp += table[idx] + UnsignedOps.multiply512(power, 0, table, idx + 1, power);
+      }
+    }
+    return exp;
+  } // private static long wideTenToPower(long k, long[] power) {
+
+  /** Puts the integer part of the fixed-point {@code product} with {@code fractBits} fractional bits into {@code digits} */
+  private static void integerPart(long[] product, long fractBits, long[] digits) {
+    for (int i = 0; i < digits.length; i++)
+      digits[i] = bitsOf(product, fractBits + 64 * i);
+  } // private static void integerPart(long[] product, long fractBits, long[] digits) {
+
+  /**
+   * Returns 64 bits of the value in {@code words} (least significant word first, padded with zeros above),
+   * starting from the given bit
+   * @param lowBit the number of the lowest bit to return, {@code >= 0}
+   */
+  private static long bitsOf(long[] words, long lowBit) {
+    final int wordIdx = (int)(lowBit >>> 6), shift = (int)lowBit & 63;
+    final long lower = wordIdx < words.length ? words[wordIdx] : 0;
+    if (shift == 0) return lower;
+    final long upper = wordIdx + 1 < words.length ? words[wordIdx + 1] : 0;
+    return lower >>> shift | upper << (64 - shift);
+  } // private static long bitsOf(long[] words, long lowBit) {
+
+  /** Compares two unsigned multi-word values of the same length, least significant word first */
+  private static int compare(long[] a, long[] b) {
+    for (int i = a.length - 1; i >= 0; i--)
+      if (a[i] != b[i])
+        return Long.compareUnsigned(a[i], b[i]);
+    return 0;
+  } // private static int compare(long[] a, long[] b) {
+
+  /** The higher 8 bits of the second word of a fraction within NEAR_HALF = 2^-72 above 1/2 */
+  private static final long NEAR_HALF_ABOVE = 0;
+  /** The higher 8 bits of the second word of a fraction within NEAR_HALF = 2^-72 below 1/2 */
+  private static final long NEAR_HALF_BELOW = 0xFF;
+
+  /**
+   * Decides the rounding half-even of the integer part of G by its fractional part
+   * @param fract1 the higher word of the fractional part
+   * @param fract0 the next word of the fractional part
+   * @param lowestWord the least significant word of the integer part
+   * @return {@code true} if the integer part is to be incremented
+   */
+  private static boolean roundsUp(long fract1, long fract0, long lowestWord) {
+    final boolean nearHalf = fract1 == HIGH_BIT && fract0 >>> 56 == NEAR_HALF_ABOVE
+                          || fract1 == ~HIGH_BIT && fract0 >>> 56 == NEAR_HALF_BELOW;
+    return nearHalf ? (lowestWord & 1) != 0             // A midpoint, round to even
+                    : fract1 < 0;                       // >= 1/2
+  } // private static boolean roundsUp(long fract1, long fract0, long lowestWord) {
+
+  /** Adds 1 to the multi-word value, least significant word first */
+  private static void increment(long[] words) {
+    for (int i = 0; i < words.length && ++words[i] == 0; i++);
+  } // private static void increment(long[] words) {
+
+  private static final int TEN_TO_9 = 1_000_000_000;
+
+  /**
+   * Removes the trailing decimal zeros of the non-zero multi-word value (least significant word first)
+   * @return the number of the removed zeros
+   */
+  private static int stripZeros(long[] words) {
+    int count = 0;
+    while ((words[0] & 0x1FF) == 0 && remainder(words, TEN_TO_9) == 0) {  // 10^9 = 2^9 * 5^9
+      divide(words, TEN_TO_9);
+      count += 9;
+    }
+    while ((words[0] & 1) == 0 && remainder(words, 10) == 0) {
+      divide(words, 10);
+      count++;
+    }
+    return count;
+  } // private static int stripZeros(long[] words) {
+
+  /** The remainder of the division of the multi-word value (least significant word first) by {@code divisor < 2^31} */
+  private static long remainder(long[] words, int divisor) {
+    long r = 0;
+    for (int i = words.length - 1; i >= 0; i--) {       // By 32-bit halves, so that r * 2^32 + half < 2^63
+      r = (r << 32 | words[i] >>> 32) % divisor;
+      r = (r << 32 | words[i] & LOWER_32_BITS) % divisor;
+    }
+    return r;
+  } // private static long remainder(long[] words, int divisor) {
+
+  /** Divides the multi-word value (least significant word first) by {@code divisor < 2^31}, discarding the remainder */
+  private static void divide(long[] words, int divisor) {
+    long r = 0;
+    for (int i = words.length - 1; i >= 0; i--) {
+      final long hi = r << 32 | words[i] >>> 32;
+      final long qHi = hi / divisor;
+      r = hi - qHi * divisor;
+      final long lo = r << 32 | words[i] & LOWER_32_BITS;
+      final long qLo = lo / divisor;
+      r = lo - qLo * divisor;
+      words[i] = qHi << 32 | qLo;
+    }
+  } // private static void divide(long[] words, int divisor) {
+
+  /** Builds a {@code BigDecimal} with the given unscaled value (non-negative, least significant word first) and scale */
+  private static BigDecimal toBigDecimal(boolean negative, long[] words, int scale) {
+    int len = words.length;
+    while (len > 1 && words[len - 1] == 0) len--;
+    if (len == 1 && words[0] >= 0)                      // Fits in a long
+      return BigDecimal.valueOf(negative ? -words[0] : words[0], scale);
+    final byte[] bytes = new byte[8 * len];             // Big-endian
+    for (int i = 0; i < len; i++) {
+      final long w = words[len - 1 - i];
+      for (int b = 0; b < 8; b++)
+        bytes[8 * i + b] = (byte)(w >>> (56 - 8 * b));
+    }
+    return new BigDecimal(new BigInteger(negative ? -1 : 1, bytes), scale);
+  } // private static BigDecimal toBigDecimal(boolean negative, long[] words, int scale) {
 
   /**
    * Implements {@link Quadruple#toIeee754Longs()}.
@@ -385,24 +583,7 @@ final class Conversions {
     return exp2;
   } // private static long assigndMantValue(Quadruple q, BigDecimal mant2, long exp2, boolean negExp) {
 
-  // Used by bigDecimalValue() and the IEEE-754 conversions
-
-  /**
-   * Builds a {@code BigDecimal} containing the value of the mantissa
-   * (in the range 1.0 -- 1.9999... for normal values or less for subnormal values)
-   * @param q the instance to operate on
-   * @return a {@code BigDecimal} containing the value of the mantissa
-   */
-  private static BigDecimal buildBDMantissa(Quadruple q) {
-    BigDecimal mant = new BigDecimal(Long.toUnsignedString(q.mantLo));
-    mant = mant.divide(TWO_RAISED_TO_64).add(new BigDecimal(Long.toUnsignedString(q.mantHi)));
-
-    if (q.exponent == 0) // subnormal
-      mant = mant.divide(TWO_RAISED_TO_63);                        // No Implied "1.", just divide by 2^63
-    else
-      mant = BigDecimal.ONE.add(mant.divide(TWO_RAISED_TO_64));    // + Implied "1.", and now we have the mantissa
-    return mant;
-  } // private static BigDecimal buildBDMantissa(Quadruple q) {
+  // Used by bigDecimalValue()
 
   /**
    * Throws a {@code NumberFormatException} with an appropriate message

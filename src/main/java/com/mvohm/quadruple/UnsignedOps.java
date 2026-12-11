@@ -243,4 +243,61 @@ final class UnsignedOps {
     return 0;
   } // static int multiply256(long[] a, int ai, long[] b, int bi, long[] product) {
 
+  /**
+   * Multiplies two unsigned multi-word values and puts the full product into {@code product}.
+   * The factors are given most significant word first, the product is put least significant word first.
+   * @param a the array containing the first factor
+   * @param ai the index of the most significant word of the first factor
+   * @param an the number of words in the first factor
+   * @param b the array containing the second factor
+   * @param bi the index of the most significant word of the second factor
+   * @param bn the number of words in the second factor
+   * @param product an array to put the {@code an + bn} words of the product to, different from {@code a} and {@code b}
+   */
+  static void multiplyFull(long[] a, int ai, int an, long[] b, int bi, int bn, long[] product) {
+    for (int j = 0; j < bn; j++)
+      product[j] = 0;
+    for (int i = 0; i < an; i++) {                           // Row i: a[i] * b added to product[i..i + bn]
+      final long x = a[ai + an - 1 - i];
+      long c = 0;
+      for (int j = 0; j < bn; j++) {
+        final long y = b[bi + bn - 1 - j], r = product[i + j];
+        long lo = x * y, hi = unsignedMultiplyHigh(x, y);
+        final long s = lo + c;    hi += carry(lo, c, s);
+        final long t = s + r;     hi += carry(s, r, t);
+        product[i + j] = t;
+        c = hi;
+      }
+      product[i + bn] = c;                                   // Not yet touched by the previous rows
+    }
+  } // static void multiplyFull(long[] a, int ai, int an, long[] b, int bi, int bn, long[] product) {
+
+  /**
+   * Multiplies two normalized unsigned 512-bit values (with the most significant bit set),
+   * each taken as 8 words starting at the given index of the given array, and puts
+   * the higher 512 bits of the normalized product into {@code product[0..7]}.
+   * The lower bits of the product are discarded (truncated).<br>
+   * If the factors are {@code A * 2^-511} and {@code B * 2^-511} (values in {@code [1, 2)}),
+   * the product is {@code P * 2^(-511 + r)}, where {@code P} is the result put into {@code product}
+   * and {@code r} is the returned value.
+   * @param a the array containing the first factor
+   * @param ai the index of the most significant word of the first factor
+   * @param b the array containing the second factor
+   * @param bi the index of the most significant word of the second factor
+   * @param product an array to put the 8 words of the normalized product to, may be the same as {@code a} or {@code b}
+   * @return 1 if the product is {@code >= 2^1023} (i.e. its value as defined above is {@code >= 2}), 0 otherwise
+   */
+  static int multiply512(long[] a, int ai, long[] b, int bi, long[] product) {
+    final long[] full = new long[16];                        // Least significant word first
+    multiplyFull(a, ai, 8, b, bi, 8, full);
+    if (full[15] < 0) {                                      // The highest bit is set, the product >= 2^1023
+      for (int w = 0; w < 8; w++)
+        product[w] = full[15 - w];
+      return 1;
+    }
+    for (int w = 0; w < 8; w++)                              // Otherwise it's >= 2^1022, shift left by 1 bit
+      product[w] = full[15 - w] << 1 | full[14 - w] >>> 63;
+    return 0;
+  } // static int multiply512(long[] a, int ai, long[] b, int bi, long[] product) {
+
 } // final class UnsignedOps
