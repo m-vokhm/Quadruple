@@ -3,7 +3,6 @@ package com.mvohm.quadruple;
 import static com.mvohm.quadruple.testutil.QuadAssert.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -24,8 +23,7 @@ import com.mvohm.quadruple.testutil.ExactValue;
  *       (so that all NaNs are equal, and -0 is not equal to +0); equal values have equal hash codes;</li>
  *   <li>{@code max()}, {@code min()} — like {@code Math.max()}, {@code Math.min()}: NaN if any of the operands
  *       is NaN, otherwise the greater (lesser) of the operands, -0 &lt; +0;</li>
- *   <li>{@code signum()} — like {@code Math.signum()}: NaN for NaN, -0.0 for -0
- *       (to be changed to return double in the next release, BUG-08);</li>
+ *   <li>{@code signum()} — as documented: -1, 0, or 1; -1 for -0, the sign of the sign bit for NaN (BUG-08)</li>
  *   <li>{@code compareMagnitudeTo()} has no analog in Double; it is like {@code compareTo()} applied to the
  *       absolute values: NaN is the greatest, then Infinity, then finite values, -0 is equal to +0;
  *       the result is -1, 0 or 1, as documented.</li>
@@ -179,20 +177,9 @@ public class ComparisonTest {
   @ParameterizedTest
   @MethodSource(DATA + "valuesForSignum")
   void shouldReturnSignum(Quadruple q) {
-    final double actual = q.signum();      // compiles both with int signum() (now) and double signum() (BUG-08)
-    final double expected = q.isNaN()? Double.NaN :
-                            q.isZero()? (q.isNegative()? -0.0 : 0.0) :
-                            q.isNegative()? -1.0 : 1.0;
-    assertThat(Double.doubleToLongBits(actual)).as("signum() of %s: %s, expected %s", fieldsOf(q), actual, expected)
-      .isEqualTo(Double.doubleToLongBits(expected));        // NaNs are equal, 0.0 and -0.0 are not
-  }
-
-  @Disabled("BUG-08: signum() returns int, can't return NaN for NaN and -0.0 for -0 like Math.signum(),"
-            + " see KNOWN_ISSUES.md")
-  @ParameterizedTest
-  @MethodSource(DATA + "negativeZeroAndNaNs")
-  void shouldReturnSignumOfNaNAndNegativeZeroLikeMathSignum(Quadruple q) {
-    shouldReturnSignum(q);
+    final int expected = q.isNegative()? -1 :         // including -0; for NaN, the sign bit
+                         q.isZero()? 0 : 1;
+    assertThat(q.signum()).as("signum() of %s", fieldsOf(q)).isEqualTo(expected);
   }
 
   /* ************************************************************************

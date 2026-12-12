@@ -252,20 +252,14 @@ public class ComparisonData {
    * Single values
    */
 
-  /** Values for {@code signum()}: the ladder values except -0 and NaN (BUG-08), and random values */
+  /** Values for {@code signum()}: the ladder values, NaNs with different bit patterns and both signs, and random values */
   public static Stream<Named<Quadruple>> valuesForSignum() {
-    return Stream.concat(
-        ladder().stream().filter(v -> !isNegativeZeroOrNaN(v.getPayload())),
-        new RandomGenerator().quadruples(RANDOM_VALUE_COUNT).map(DataHelpers::named));
-  }
-
-  /** -0 and NaNs with different bit patterns, BUG-08 */
-  public static Stream<Named<Quadruple>> negativeZeroAndNaNs() {
-    return Stream.concat(Stream.of(q("-0", true, 0, 0, 0)), nans().stream());
-  }
-
-  private static boolean isNegativeZeroOrNaN(Quadruple q) {
-    return q.isNaN() || q.isZero() && q.isNegative();
+    return Stream.of(
+        ladder().stream(),
+        nans().stream(),
+        nans().stream().map(n -> DataHelpers.named(new Quadruple(n.getPayload()).negate())),
+        new RandomGenerator().quadruples(RANDOM_VALUE_COUNT).map(DataHelpers::named))
+      .flatMap(s -> s);
   }
 
   /* ************************************************************************

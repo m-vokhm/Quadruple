@@ -12,6 +12,7 @@ how to reproduce it, its cause, the fix, and the tests that cover it.
 - `toHexString()` no longer puts a space after `e`, its output is now as described in its javadoc:
   `-8000_0000_0000_0000 0000_0000_0000_0000 e7fff_ffff`. `Quadruple(String)` and `assign(String)` accept such strings
   (the old form with the space as well) and restore exactly the same value (BUG-22).
+- The javadoc of `signum()` describes its results for NaN and -0; the behavior is the same (BUG-08).
 
 ## 1.2.4 (2026-12)
 

@@ -1635,8 +1635,12 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
 
   /**
-   * Returns 1 for positive values, -1 for negative values (including -0), and 0 for the positive zero value
-   * @return 1 for positive values, -1 for negative values (including -0), and 0 for the positive zero value
+   * Returns the sign of this value as an {@code int}, like {@link BigDecimal#signum()}.<br>
+   * Unlike {@link Math#signum(double)}, it can't distinguish special values: for -0 it returns -1,
+   * as for other negative values, and for NaN it returns 1 or -1, depending on the sign bit of the NaN,
+   * which has no meaning. If the value may be NaN, check it with {@link #isNaN()} first.
+   * @return 1 for positive values (including the positive infinity), -1 for negative values
+   * (including -0 and the negative infinity), 0 for the positive zero; for NaN, the result is meaningless
    */
   public int signum() {
     return  negative? -1 :

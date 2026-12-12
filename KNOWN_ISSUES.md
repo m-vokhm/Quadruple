@@ -3,7 +3,8 @@
 Confirmed bugs found while writing the new tests. Each entry has an ID (`BUG-xx`)
 that is referenced from `@Disabled("BUG-xx ...")` annotations of the tests that reproduce it.
 
-Status: **open** — confirmed, not fixed; **fixed** — fixed, tests re-enabled.
+Status: **open** — confirmed, not fixed; **fixed** — fixed, tests re-enabled;
+**closed** — the behavior is kept and documented.
 
 ---
 
@@ -186,28 +187,27 @@ with exactly one NaN; before the fix, all of them failed).
 
 ---
 
-## BUG-08 — `signum()` should behave like `Math.signum()` (API change for the next release)
+## BUG-08 — `signum()` differs from `Math.signum()` for NaN and -0 (documentation only)
 
-**Status:** open (planned API change)
+**Status:** closed (2026-12-12): the behavior is kept, described in the javadoc
 **Found:** 2026-11-19
 **Where:** `Quadruple.signum()`
 
 **Reproduction:**
 ```java
-Quadruple.nan().signum();                        // 1, expected NaN
-new Quadruple(true, 0, 0, 0).signum();           // -1 (as documented), expected -0.0
+Quadruple.nan().signum();                        // 1, Math.signum(double) gives NaN
+new Quadruple(true, 0, 0, 0).signum();           // -1, Math.signum(double) gives -0.0
 ```
 
 **Cause:** `signum()` returns `int`, so it can't return NaN for NaN and -0.0 for -0, like `Math.signum(double)`.
-Currently `signum(NaN) == 1` (not documented), `signum(-0) == -1` (documented).
+The result for NaN was not documented.
 
-**Fix (planned):** change the return type to `double`, return NaN for NaN, -0.0 for -0, 0.0 for +0,
--1.0 and 1.0 for other values (including infinities); update the javadoc. This is an incompatible API change,
-it goes to the next release.
+**Decision:** changing the return type to `double` was considered and rejected: it would be an incompatible change
+of the API (`int s = q.signum()` would not compile, the code compiled earlier would fail with `NoSuchMethodError`),
+while `BigDecimal.signum()` and `BigInteger.signum()` return `int`, too. The javadoc now says that the result for NaN
+is meaningless, and `isNaN()` should be used.
 
-**Tests:** `ComparisonTest.shouldReturnSignumOfNaNAndNegativeZeroLikeMathSignum` (disabled; -0 and 4 NaNs,
-all fail). The test code compiles with both `int` and `double` return types.
-These values are excluded from the data of `ComparisonTest.shouldReturnSignum`.
+**Tests:** `ComparisonTest.shouldReturnSignum` (including -0 and NaNs of both signs).
 
 ---
 
