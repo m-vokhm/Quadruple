@@ -255,42 +255,41 @@ final class Formatter {
     return pos + count;
   } // private static int putExponent(char[] chars, int pos, long exp) {
 
-  /** Returns String representing the given Quadruple as a sequence of
-   * hexadecimal records of the fields of the Quadruple,
-   * formatted as '(+/-)hex(mantHi) hex(mantLo) e hex(exponent),
-   * e.g for -1.5 it will be "-8000_0000_0000_0000 0000_0000_0000_0000 e 7fff_ffff"
-   * @param q1 the Quadruple instance to format
-   * @return
-   */
-  static String hexString(Quadruple q1) {
-    return String.format( "%s%s %s e %s", (q1.isNegative()? "-":"+"),
-                  hexStr(q1.mantHi()), hexStr(q1.mantLo()),
-                  hexStr(q1.exponent()));
-  } // static String hexString(Quadruple q1) {
+  /** The length of the result of {@link #hexString}: the sign, 2 * 19 chars of the mantissa, 9 chars of the exponent, " ", " e" */
+  private static final int HEX_STRING_LENGTH = 1 + 19 + 1 + 19 + 2 + 9;
 
   /**
-   * Returns a hexadecimal string representation of the given long value in form
-   * 'DDDD_DDDD_DDDD_DDDD', where D stands for a hexadecimal digit
-   * @param lValue a {@code long} value to convert to a hex string
-   * @return Hexadecimal string with separators
+   * Returns a String representing the given Quadruple as a sequence of hexadecimal records of its fields,
+   * formatted as {@code (+/-)hex(mantHi) hex(mantLo) ehex(exponent)},
+   * e.g. for -1.5 it will be {@code "-8000_0000_0000_0000 0000_0000_0000_0000 e7fff_ffff"}.
+   * Such strings are parsed back by {@link StringParser}.
+   * @param q the Quadruple instance to format
+   * @return the string with the contents of the fields
    */
-  private static String hexStr(long lValue) {
-    return String.format(
-        "%04x_%04x_%04x_%04x",
-        lValue >> 48 & 0xFFFF, lValue >> 32 & 0xFFFF,
-        lValue >> 16 & 0xFFFF, lValue & 0xFFFF);
-  } // private static String hexStr(long lValue) {
+  static String hexString(Quadruple q) {
+    final char[] chars = new char[HEX_STRING_LENGTH];
+    chars[0] = q.negative ? '-' : '+';
+    int pos = putHex(chars, 1, q.mantHi, 16);
+    chars[pos++] = ' ';
+    pos = putHex(chars, pos, q.mantLo, 16);
+    chars[pos++] = ' ';
+    chars[pos++] = 'e';
+    putHex(chars, pos, q.exponent, 8);
+    return new String(chars);
+  } // static String hexString(Quadruple q) {
 
   /**
-   * Returns a hexadecimal string representation of the given int value in form
-   * 'DDDD_DDDD', where D stands for a hexadecimal digit
-   * @param iValue an int value to convert to a hex string
-   * @return Hexadecimal string with separators
+   * Puts the given number of the lowest hexadecimal digits of the value into {@code chars}, starting from {@code pos},
+   * with {@code '_'} between the groups of 4 digits
+   * @return the position after the last digit
    */
-  private static String hexStr(int iValue) {
-    return String.format(
-        "%04x_%04x",
-        iValue >> 16 & 0xFFFF, iValue & 0xFFFF);
-  } // private static String hexStr(int iValue) {
+  private static int putHex(char[] chars, int pos, long value, int digits) {
+    for (int i = digits - 1; i >= 0; i--) {
+      chars[pos++] = Character.forDigit((int)(value >>> (4 * i)) & 0xF, 16);
+      if (i != 0 && (i & 3) == 0)
+        chars[pos++] = '_';
+    }
+    return pos;
+  } // private static int putHex(char[] chars, int pos, long value, int digits) {
 
 }

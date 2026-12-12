@@ -532,7 +532,7 @@ Currently tested (`StringParsingTest`) only between digits of the mantissa.
 
 ## BUG-22 — `toHexString()` puts a space after `e`, and its output can't be parsed back
 
-**Status:** open; to be implemented in the next release (together with BUG-19)
+**Status:** fixed (2026-12-12)
 **Found:** 2026-11-21
 **Where:** `Quadruple.hexString()`: `"%s%s %s e %s"`; `NumberParser`
 
@@ -548,8 +548,11 @@ new Quadruple(new Quadruple(-1.5).toHexString());   // NumberFormatException
 as they are, so that `new Quadruple(q.toHexString())` has the same fields as `q` for all values
 (for NaN, at least a NaN).
 
-**Tests:** `ToStringTest.shouldGiveFieldsInHexString` and `ToStringTest.shouldBeReadBackFromHexString`
-(disabled; all cases fail).
+**Fix:** `Formatter.hexString()` gives the format of the javadoc; `StringParser.parseHexFields()` reads it.
+The old format, with the space after `e`, is accepted, too. The number of the digits must be exact.
+
+**Tests:** `ToStringTest.shouldGiveFieldsInHexString` and `ToStringTest.shouldBeReadBackFromHexString`;
+strings with errors are in `StringParsingTest.shouldRejectInvalidStrings`.
 
 ## BUG-23 — javadoc of the constructors from parts says the exponent is unbiased, but it is biased (documentation only)
 

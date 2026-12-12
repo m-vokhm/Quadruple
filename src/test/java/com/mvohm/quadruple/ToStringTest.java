@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -78,7 +77,6 @@ public class ToStringTest {
     assertThat(q.toString()).as(fieldsOf(q)).isEqualTo(expected);
   }
 
-  @Disabled("BUG-22: toHexString() puts a space after 'e', unlike its javadoc, see KNOWN_ISSUES.md")
   @ParameterizedTest
   @MethodSource(DATA + "valuesForHexString")
   void shouldGiveFieldsInHexString(Quadruple q) {
@@ -87,16 +85,15 @@ public class ToStringTest {
     assertThat(q.toHexString()).as(fieldsOf(q)).isEqualTo(expected);
   }
 
-  @Disabled("BUG-22: the output of toHexString() can't be parsed by Quadruple(String), see KNOWN_ISSUES.md")
   @ParameterizedTest
   @MethodSource(DATA + "valuesForHexString")
   void shouldBeReadBackFromHexString(Quadruple q) {
-    final String s = q.toHexString();
-    final Quadruple actual = new Quadruple(s);
-    if (q.isNaN())
-      assertThat(actual.isNaN()).as("new Quadruple(\"" + s + "\") must be NaN").isTrue();
-    else
-      assertSameFields(actual, q, "new Quadruple(\"" + s + "\")");
+    final String hex = q.toHexString();
+    for (final String s : new String[] {hex, hex.toUpperCase(), hex.replace("_", ""), " " + hex + "\n",
+                                        hex.substring(0, 42) + " " + hex.substring(42)}) {    // "e ", as before 1.3.0
+      assertSameFields(new Quadruple(s), q, "new Quadruple(\"" + s + "\")");
+      assertSameFields(new Quadruple(-1.5).assign(s), q, "assign(\"" + s + "\")");
+    }
   }
 
   /* ************************************************************************

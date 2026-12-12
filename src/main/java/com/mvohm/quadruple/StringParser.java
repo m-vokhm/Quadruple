@@ -100,6 +100,9 @@ final class StringParser {
     if (assignConstant(source, start, end, owner))                // Is it one of the standard constants -- NaN, Infinity etc.?
       return owner;                                               // Yes, the respective value is assigned
 
+    if (looksLikeHexFields(source, start, end))                   // The format of toHexString()
+      return parseHexFields(source, start, end, owner);
+
     if (end > start && isTypeSuffix(source.charAt(end - 1))) end--;  // "1.5d", "1.5f": the suffix is ignored
 
     this.owner = owner;
@@ -287,6 +290,80 @@ final class StringParser {
     mant[0] = s2; mant[1] = s1; mant[2] = s0;
     assignRounded(exp2 - lz + EXPONENT_BIAS, EXACT_HALF);
   } // private void parseHexLiteral(String source, int pos, int end) {
+
+  /** The minimum length of a string in the format of {@code toHexString()}, without the sign and underscores */
+  private static final int MIN_HEX_FIELDS_LENGTH = 16 + 1 + 16 + 2 + 8;
+
+  /**
+   * Checks whether the part of the source string may be in the format of {@link Quadruple#toHexString()}:
+   * it's long enough and has a space after the first 16 digits, written with or without underscores.
+   * No other valid number can have a space inside.
+   */
+  private static boolean looksLikeHexFields(String source, int start, int end) {
+    if (end - start < MIN_HEX_FIELDS_LENGTH)
+      return false;
+    if (source.charAt(start) == '+' || source.charAt(start) == '-') start++;
+    return source.charAt(start + 19) == ' ' || source.charAt(start + 16) == ' ';
+  } // private static boolean looksLikeHexFields(String source, int start, int end) {
+
+  /** The current position in the string being parsed by {@link #parseHexFields} */
+  private int fieldPos;
+
+  /**
+   * Parses a string in the format of {@link Quadruple#toHexString()} and sets the fields of the owner as they are
+   * in the string.<br>
+   * The syntax is {@code [+|-] mantHi ' ' mantLo ' ' e|E [' '] exponent}, where {@code mantHi} and {@code mantLo}
+   * consist of exactly 16 hexadecimal digits, and {@code exponent} of exactly 8. Underscores ({@code '_'})
+   * are ignored. The space after {@code 'e'} was in the output of {@code toHexString()} before 1.3.0.
+   * @return the owner
+   * @throws NumberFormatException if the string does not have this format; the owner remains unchanged
+   */
+  private Quadruple parseHexFields(String source, int start, int end, Quadruple owner) {
+    fieldPos = start;
+    boolean negative = false;
+    if (source.charAt(fieldPos) == '+' || source.charAt(fieldPos) == '-')
+      negative = source.charAt(fieldPos++) == '-';
+
+    final long mantHi = parseHexField(source, end, 16);
+    if (!skipChar(source, end, ' ')) throw invalidNumber(source);
+    final long mantLo = parseHexField(source, end, 16);
+    if (!skipChar(source, end, ' ')) throw invalidNumber(source);
+    if (!skipChar(source, end, 'e') && !skipChar(source, end, 'E')) throw invalidNumber(source);
+    skipChar(source, end, ' ');
+    final long exponent = parseHexField(source, end, 8);
+    if (fieldPos != end) throw invalidNumber(source);
+
+    owner.negative = negative;
+    owner.exponent = (int)exponent;
+    owner.mantHi = mantHi;
+    owner.mantLo = mantLo;
+    return owner;
+  } // private Quadruple parseHexFields(String source, int start, int end, Quadruple owner) {
+
+  /**
+   * Parses exactly {@code digits} hexadecimal digits starting from {@link #fieldPos}, ignoring underscores
+   * before, between, and after them, and moves {@link #fieldPos} to the next character
+   */
+  private long parseHexField(String source, int end, int digits) {
+    long value = 0;
+    for (int i = 0; i < digits; i++) {
+      fieldPos = skipUnderscores(source, fieldPos, end);
+      final int digit = fieldPos < end ? hexDigit(source.charAt(fieldPos++)) : -1;
+      if (digit < 0)
+        throw invalidNumber(source);
+      value = value << 4 | digit;
+    }
+    fieldPos = skipUnderscores(source, fieldPos, end);
+    return value;
+  } // private long parseHexField(String source, int end, int digits) {
+
+  /** If the character at {@link #fieldPos} is {@code c}, moves to the next one and returns {@code true} */
+  private boolean skipChar(String source, int end, char c) {
+    if (fieldPos >= end || source.charAt(fieldPos) != c)
+      return false;
+    fieldPos++;
+    return true;
+  } // private boolean skipChar(String source, int end, char c) {
 
   /** Returns the value of the hexadecimal digit, or -1 if the character is not a hexadecimal digit (ASCII only) */
   private static int hexDigit(char c) {

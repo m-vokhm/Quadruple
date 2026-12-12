@@ -507,6 +507,8 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * number, the power of two. Underscores are not allowed between {@code '0'} and {@code 'x'}.
    * Unlike decimal strings (see below), they are always rounded exactly: to the nearest {@code Quadruple} value,
    * or up (by magnitude) if the value is exactly in the middle.<br>
+   * The output of {@link #toHexString()} is accepted, too, and gives exactly the same value. It must have
+   * all the digits (16, 16, and 8), while the underscores may be omitted.<br>
    * The admittable string designations for special values are the following:<ul>
    * <li>"Quadruple.MIN_VALUE", <li>"MIN_VALUE", <li>"Quadruple.MAX_VALUE", <li>"MAX_VALUE",
    * <li>"Quadruple.MIN_NORMAL", <li>"MIN_NORMAL", <li>"Quadruple.NaN", <li>"NaN",
@@ -916,6 +918,8 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * exponent preceded by letter 'e', with '_' separating the tetrads of hexadecimal digits.
    * This way, the value -1.5 is represented by the string
    * {@code -8000_0000_0000_0000 0000_0000_0000_0000 e7fff_ffff}
+   * (the exponent is biased, as {@link #exponent()} returns it).<br>
+   * The string can be converted back to the same value by {@link #Quadruple(String)} or {@link #assign(String)}.
    * @return a string containing a hexadecimal representation
    */
   public String toHexString() {
