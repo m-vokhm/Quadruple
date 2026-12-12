@@ -632,8 +632,8 @@ final class Conversions {
    * Merges the {@code byte} items of the given array into longs, 8 bytes per each long, and returns
    * an array of longs containing the bits of the original bytes, in the big-endian order.
    * The most significant bit of {@code bytes[0]} becomes the MSB of result[0], etc.
-   * @param longs an array of longs to be split
-   * @return an array of resulting bytes
+   * @param bytes an array of bytes to be merged
+   * @return an array of resulting longs
    */
   static long[] mergeBytesToLongs(byte[] bytes) {
     final long[] longs = new long[bytes.length / 8];

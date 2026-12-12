@@ -514,8 +514,8 @@ final class AddSub {
 
   /** Subtracts unity from the LSB of the mantissa of the minuend passed in,
    * if the subtrahend is greater than 1/2 LSB of the minuend.
-   * if the minuend == 2^n (1.00..00*2^n), the result is 1.FF..FF * 2^(n-1) in case if the subtrahend <= 3/4 LSB,
-   * and 1.FF..FE * 2^(n-1) in case if the subtrahend > 3/4 LSB.
+   * if the minuend == 2^n (1.00..00*2^n), the result is 1.FF..FF * 2^(n-1) in case if the subtrahend &lt;= 3/4 LSB,
+   * and 1.FF..FE * 2^(n-1) in case if the subtrahend &gt; 3/4 LSB.
    * Assigns the result to the {@code mantHi, mantLo} fields of {@code q}
    * @param q the instance to operate on
    * @param minuendLo the lower 64 bits of the minuend
@@ -599,7 +599,7 @@ final class AddSub {
 
   /**
    * Normalizes the mantissa after subtraction, in case when subtrahend was shifted right
-   * by more than one bit. The highest bit of mantHi is always 1 (mantHi & HIGH_BIT != 0),
+   * by more than one bit. The highest bit of mantHi is always 1 ({@code (mantHi & HIGH_BIT) != 0}),
    * for rounding the result, take into account more shifted-out bits, than just the highest of them.
    * @param q the instance to operate on
    * @param shiftedOutBits the bits that were shifted out (in the leftmost position of the parameter)

@@ -135,7 +135,7 @@ import java.util.Random;
  * <li>{@code sqrt()}: the exact root is correctly rounded, like by {@link Math#sqrt(double)}
  *   (it can't be exactly in the middle between two adjacent values).
  * <li>{@code Quadruple(String)}, {@code assign(String)}: values below the midpoint by less than {@code 1e-17} LSB
- *   may be rounded either way, see {@link #assign(String)}.
+ *   may be rounded either way, see {@link #assign(String)}; hexadecimal literals are correctly rounded.
  * <li>{@code Quadruple(BigDecimal)}, {@code assign(BigDecimal)}: values below the midpoint by less than
  *   {@code 1e-40} LSB may be rounded either way, see {@link #assign(BigDecimal)}.
  * <li>{@code doubleValue()}, {@code floatValue()}: correctly rounded to the nearest {@code double}
@@ -533,7 +533,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * Expressing it via formulas,
    * <pre>
    * (1 + (n + d) * 2^-128) * 2^e ==&gt; (1 + n * 2^-128) * 2^e, if d &lt;= 0.5 - 1e-17;
-   * (1 + (n + d) * 2^-128) * 2^e ==&gt; (1 + (n + 1) * 2^-128) * 2^e, if d =&gt; 0.5.</pre>
+   * (1 + (n + d) * 2^-128) * 2^e ==&gt; (1 + (n + 1) * 2^-128) * 2^e, if d &gt;= 0.5.</pre>
    * where <b>n</b> is an integer less than {@code 2^128}, <b>e</b>
    * is the exponent of the {@code Quadruple}.<br><br>
    * For example,
@@ -560,9 +560,10 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * Converts the given value to {@code Quadruple}, and assigns it to the instance.<br>
    * If the source value can't be represented as {@code Quadruple} exactly, it gets rounded to a 129-bit value
    * (implicit unity + 128 bits of the fractional part of the mantissa) according to the 'half-up' rule.
-   * Due to limited precision of computing of great powers of two, the input values
-   * that differ from exact values of corresponding {@code Quadruples} by a value that lies between
-   * {@code (0.5 - 1e-40) * LSB} and {@code 0.5 * LSB} may get rounded either up or down.
+   * Due to the limited precision of the powers of ten used for the conversion, the input values
+   * that are below (by magnitude) the midpoint between two adjacent {@code Quadruple} values by less than
+   * {@code 1e-40 * LSB} may get rounded either up or down. The midpoints themselves and the values above them
+   * are always rounded up.
    * @param value the value to be assigned.
    * @throws NullPointerException if the parameter is {@code null}
    * @return this instance with the newly assigned value
@@ -1777,7 +1778,7 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   } // private Quadruple assignMaxValue() {
 
   /**
-   * Assigns the value of {@code Quadruple.MIN_VALUE)
+   * Assigns the value of {@code Quadruple.MIN_VALUE}
    * (2^-2147483774 = 6.67282948260747430814835377499134611597699952e-646457032)
    * to the instance.
    * @return this instance with the new value

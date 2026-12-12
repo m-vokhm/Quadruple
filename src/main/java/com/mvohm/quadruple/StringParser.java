@@ -467,15 +467,15 @@ final class StringParser {
 
   /**
    * Checks that the decimal exponent value doesn't exceed the possible range.<br>
-   * if exponent < MIN_EXP10, assigns 0 to the owner and returns {@code true}.
-   * if exponent > MAX_EXP10, assigns Infinity to the owner and returns {@code true}.
+   * If {@code exp10 < MIN_EXP10}, assigns 0 to the owner and returns {@code true}.
+   * If {@code exp10 > MAX_EXP10}, assigns Infinity to the owner and returns {@code true}.
    * Otherwise returns {@code false}.
    */
   private boolean exceedsAcceptableExponentRange(long exp10) {
     if (exp10 < MIN_EXP10) {              // exp < MIN_EXP10. Can be nothing but 0
       owner.assignZero(false);            // return 0.0 preserving sign
       return true;
-    } else if (exp10 > MAX_EXP10) {        // exp > MIN_EXP10. Can be nothing but Infinity
+    } else if (exp10 > MAX_EXP10) {        // exp > MAX_EXP10. Can be nothing but Infinity
       owner.assignInfinity(false);        // return Infinity preserving sign
       return true;
     }
