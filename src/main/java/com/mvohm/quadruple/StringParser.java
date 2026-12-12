@@ -161,12 +161,15 @@ final class StringParser {
    * Decomposes the part of the source string between {@code start} and {@code end},
    * containing a floating-point number, into parts, and sets the fields
    * {@link #negative}, {@link #digits}, {@link #digitCount}, and {@link #exp10}.<br>
-   * The syntax is {@code [+|-] digits [. [digits]] [e|E [+|-] digits]}, or {@code [+|-] . digits [e|E [+|-] digits]};
-   * underscores ({@code '_'}) are allowed anywhere and ignored.
+   * The syntax is {@code [+|-] digits [. [digits]] [e|E [+|-] digits] [d|D|f|F]},
+   * or {@code [+|-] . digits [e|E [+|-] digits] [d|D|f|F]};
+   * underscores ({@code '_'}) are allowed anywhere before the suffix and ignored. The suffix is ignored, too.
    * @param source the source string, also used in the message of the exception
    * @throws NumberFormatException if the string does not contain a valid number
    */
   private void decompose(String source, int start, int end) {
+    if (end > start && isTypeSuffix(source.charAt(end - 1))) end--;
+
     int pos = skipUnderscores(source, start, end);
     negative = false;
     if (pos < end && (source.charAt(pos) == '+' || source.charAt(pos) == '-'))
@@ -237,6 +240,11 @@ final class StringParser {
       throw invalidNumber(source);
     return negativeExp ? -exp : exp;
   } // private static long parseExponent(String source, int pos, int end) {
+
+  /** Checks whether the character is a suffix of a floating-point literal, {@code d, D, f, F} */
+  private static boolean isTypeSuffix(char c) {
+    return c == 'd' || c == 'D' || c == 'f' || c == 'F';
+  } // private static boolean isTypeSuffix(char c) {
 
   /** Returns the position of the first character other than '_', starting from {@code pos}, or {@code end} */
   private static int skipUnderscores(String source, int pos, int end) {

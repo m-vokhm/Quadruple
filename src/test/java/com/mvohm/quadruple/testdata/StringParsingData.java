@@ -289,6 +289,8 @@ public class StringParsingData {
                      "- 1", "1 e5", "1,5", "1,000", "abc", "1a", "a1", "0x", "#1", "1%", "∞", "١", "1/2",
                      "NaN1", "Na N", "nan.", "Infinityx", "Inf", "+-Infinity", "--Infinity", "++Infinity",
                      "--NaN", "+-MAX_VALUE", "--NEGATIVE_INFINITY", "- NaN", "-_NaN", "-MAX", "-Quadruple.",
+                     "d", "F", "-f", ".d", "ed", "1ed", "1e+f", "1dd", "1fd", "1d5", "1 d", "1d_", "d1", "1l",
+                     "NaNd", "Infinityf", "MAX_VALUEd",
                      "MAX", "Quadruple.", "Double.MAX_VALUE", "Quadruple.MAX_VALUE.", "Quadruple. MAX_VALUE",
                      // from the old tests
                      "Blazing nonsense", "123e.123", "-123.321ee345", "1.2345e+5.5", "1.2345e-5.5", ".e35");
@@ -313,11 +315,8 @@ public class StringParsingData {
         Arguments.of("+Quadruple.POSITIVE_INFINITY", positiveInfinity()));
   }
 
-  /**
-   * BUG-19: the forms accepted by {@code Double.parseDouble()} but not by Quadruple:
-   * the suffixes of type (d, D, f, F) and hexadecimal floating-point literals
-   */
-  public static Stream<Arguments> doubleSyntax() {
+  /** BUG-19: numbers with the type suffixes (d, D, f, F), which must not affect the value or its precision */
+  public static Stream<Arguments> numbersWithSuffixes() {
     return Stream.of(
         number("1d",       false, ONE, 0),
         number("1D",       false, ONE, 0),
@@ -325,6 +324,19 @@ public class StringParsingData {
         number("-1.5F",    true,  BigInteger.valueOf(15), -1),
         number("2.5e3d",   false, BigInteger.valueOf(25), 2),
         number(" 0.1d ",   false, ONE, -1),
+        number("0.1f",     false, ONE, -1),                                      // not rounded to float
+        number("5.D",      false, BigInteger.valueOf(5), 0),
+        number("+.5f",     false, BigInteger.valueOf(5), -1),
+        number("1_000_d",  false, ONE, 3),
+        number("1E-400F",  false, ONE, -400),                                    // beyond the ranges of float and double
+        number("1e+400d",  false, ONE, 400),
+        number("1.234567890123456789012345678901234567890123456789012345678901234567890f", false,   // > 59 digits
+            new BigInteger("123456789012345678901234567890123456789012345678901234567890123456789"), -68));
+  }
+
+  /** BUG-19: hexadecimal floating-point literals, accepted by {@code Double.parseDouble()} */
+  public static Stream<Arguments> hexLiterals() {
+    return Stream.of(
         hex("0x1p3",       false, ONE, 3),
         hex("0X1P3",       false, ONE, 3),
         hex("0x1.8p1",     false, BigInteger.valueOf(0x18), 1 - 4),

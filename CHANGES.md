@@ -7,6 +7,7 @@ how to reproduce it, its cause, the fix, and the tests that cover it.
 
 - `Quadruple(String)` and `assign(String)` accept a sign before any designation of a special value,
   e.g. `"-MAX_VALUE"`, `"-NaN"` (the sign of NaN is ignored) (BUG-18).
+- They also accept and ignore the type suffixes `d`, `D`, `f`, `F` after a number, like `Double.parseDouble()` (BUG-19).
 
 ## 1.2.4 (2026-12)
 

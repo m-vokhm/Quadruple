@@ -88,11 +88,16 @@ public class StringParsingTest {
     checkParsing(s, expected);
   }
 
-  @Disabled("BUG-19: the suffixes d, D, f, F and hexadecimal literals, accepted by Double.parseDouble(),"
-            + " are not accepted, see KNOWN_ISSUES.md")
   @ParameterizedTest(name = "{0}")
-  @MethodSource(DATA + "doubleSyntax")
-  void shouldAcceptSyntaxOfDouble(String s, ExactValue exact) {
+  @MethodSource(DATA + "numbersWithSuffixes")
+  void shouldIgnoreTypeSuffixes(String s, ExactValue exact) {
+    checkParsing(s, exact);
+  }
+
+  @Disabled("BUG-19: hexadecimal literals, accepted by Double.parseDouble(), are not accepted, see KNOWN_ISSUES.md")
+  @ParameterizedTest(name = "{0}")
+  @MethodSource(DATA + "hexLiterals")
+  void shouldAcceptHexadecimalLiterals(String s, ExactValue exact) {
     checkParsing(s, exact);
   }
 

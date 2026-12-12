@@ -499,6 +499,9 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * Parsing is case-insensitive.<br>
    * The underscore characters ({@code '_'}) in numeric strings are ignored, wherever they are;
    * they are intended to separate groups of digits, e.g. {@code "1_000_000.000_001"}.<br>
+   * A numeric string may end with a type suffix, {@code 'd'}, {@code 'D'}, {@code 'f'}, or {@code 'F'},
+   * like in {@link Double#parseDouble(String)}. It is ignored and does not affect the precision: {@code "0.1f"}
+   * gives the same value as {@code "0.1"}.<br>
    * The admittable string designations for special values are the following:<ul>
    * <li>"Quadruple.MIN_VALUE", <li>"MIN_VALUE", <li>"Quadruple.MAX_VALUE", <li>"MAX_VALUE",
    * <li>"Quadruple.MIN_NORMAL", <li>"MIN_NORMAL", <li>"Quadruple.NaN", <li>"NaN",
