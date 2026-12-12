@@ -34,7 +34,8 @@ are also implemented.
 A set of `assign(v)` instance methods replace the old value of the instance
 with a new one. The new value can be passed in as an argument of type `Quadruple`,
 either as a value of another numeric type, or as a `String` representing a decimal number
-in standard notation. Some special notations, such as "Quadruple.NaN", are also admittable.
+in standard notation. Strings may also contain hexadecimal floating-point literals, such as "0x1.8p1",
+the output of `toHexString()`, and designations of special values, such as "Quadruple.NaN" or "-MAX_VALUE".
 
 ***The class is conditionally thread-safe.***
 While instances are mutable, concurrent use of the same instance is unsafe when performing
@@ -56,7 +57,7 @@ Alternatively, you can build it from the sources with Maven:
     mvn package
 
 The changes made in each version are listed in [CHANGES.md](CHANGES.md),
-the known bugs (both fixed and not yet fixed) are described in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+the known bugs (all of them are fixed or closed by now) are described in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 #### Motivation
 The main goal of the project was to provide the ability to perform calculations
@@ -157,4 +158,5 @@ so that the tests are reproducible.
   `mvn test -Dtest.excludedGroups=none -Dgroups=slow` (only the slow tests)
   or `mvn test -Dtest.excludedGroups=none` (all tests).
 
-The tests of the bugs that are not fixed yet are disabled, with a reference to [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+If a known bug is not fixed yet, its tests are disabled, with a reference to [KNOWN_ISSUES.md](KNOWN_ISSUES.md);
+there are no such tests now.

@@ -28,7 +28,7 @@ import com.mvohm.quadruple.testutil.ExactValue;
  * <p>
  * {@code toHexString()} must give the fields as they are, in the form of its javadoc:
  * {@code ±hhhh_hhhh_hhhh_hhhh hhhh_hhhh_hhhh_hhhh ehhhh_hhhh} (mantHi, mantLo, exponent, lower-case hex digits),
- * and {@code Quadruple(String)} must read it back (BUG-22: both are not so yet).
+ * and {@code Quadruple(String)} must read it back (BUG-22).
  */
 public class ToStringTest {
 

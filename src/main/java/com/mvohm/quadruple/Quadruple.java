@@ -154,10 +154,7 @@ import java.util.Random;
  */
 /*
  * Improvements needed:
- * -- Implement conversions from and to standard IEEE 754 values (represented as a pair of longs)
  * -- Planned for next releases: add mathematical functions, like log(), sin() etc.
- * -- Planned for next releases: speed up Q->S and S->Q conversions by splitting
- *      constants in POS_POWERS_OF_2 and NEG_POWERS_OF_2 tables into pieces by 32 bits each
  */
 public class Quadruple extends Number implements Comparable<Quadruple> {
 
