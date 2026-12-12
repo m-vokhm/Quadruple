@@ -472,7 +472,7 @@ invalid combinations (`"--NaN"`, `"- NaN"`, etc.) are in `StringParsingTest.shou
 
 ## BUG-19 — the suffixes `d`, `D`, `f`, `F` and hexadecimal literals are not accepted
 
-**Status:** the suffixes are fixed (2026-12-12); hexadecimal literals are open, to be implemented in 1.3.0
+**Status:** fixed (2026-12-12)
 **Found:** 2026-11-20
 **Where:** `NumberParser.NumberParts.FP_STRING_PTRN` (`StringParser.decompose()` since 1.2.3)
 
@@ -486,8 +486,11 @@ new Quadruple("0x1.8p1");       // NumberFormatException, Double.parseDouble("0x
 hexadecimal literals (`0x<hex digits>[.<hex digits>]p<binary exponent>`, with an optional suffix)
 are converted exactly, or rounded half-up if they have more than 129 significant bits.
 
+**Fix:** `StringParser.parse()` skips the suffix; `StringParser.parseHexLiteral()` parses hexadecimal literals.
+
 **Tests:** `StringParsingTest.shouldIgnoreTypeSuffixes`;
-`StringParsingTest.shouldAcceptHexadecimalLiterals` (disabled; 10 cases, all fail).
+`StringParsingTest.shouldParseHexadecimalLiteralsExactly` (hand-written, random, and near-midpoint literals,
+the result must be rounded exactly) and `StringParsingTest.shouldParseHexStringsOfDoubles`.
 
 ## BUG-20 — values from `2^(2^31 + 1)` (~3.52e646456993) up to `1e646456994` give wrong finite values instead of Infinity
 

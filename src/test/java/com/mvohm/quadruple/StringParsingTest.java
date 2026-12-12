@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Locale;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -94,11 +93,16 @@ public class StringParsingTest {
     checkParsing(s, exact);
   }
 
-  @Disabled("BUG-19: hexadecimal literals, accepted by Double.parseDouble(), are not accepted, see KNOWN_ISSUES.md")
   @ParameterizedTest(name = "{0}")
   @MethodSource(DATA + "hexLiterals")
-  void shouldAcceptHexadecimalLiterals(String s, ExactValue exact) {
-    checkParsing(s, exact);
+  void shouldParseHexadecimalLiteralsExactly(String s, ExactValue exact) {
+    checkParsing(s, exact, 0);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource(DATA + "doubles")
+  void shouldParseHexStringsOfDoubles(double d) {
+    checkParsing(Double.toHexString(d), new Quadruple(d));
   }
 
   /* ************************************************************************
@@ -107,7 +111,10 @@ public class StringParsingTest {
 
   private static void checkParsing(String s, ExactValue exact) {
     final ExactValue.Rounding<Quadruple> r = exact.round();
-    final double epsilon = r.offsetFromMidpoint() < 0? EPSILON : 0;  // the midpoint and above must be rounded up
+    checkParsing(s, exact, r.offsetFromMidpoint() < 0? EPSILON : 0);  // the midpoint and above must be rounded up
+  }
+
+  private static void checkParsing(String s, ExactValue exact, double epsilon) {
     assertCorrectlyRounded(new Quadruple(s), exact, epsilon, "new Quadruple(\"" + s + "\")");
     for (final Named<Quadruple> dirty : AssignData.dirtyInstances()) {
       final Quadruple q = dirty.getPayload();

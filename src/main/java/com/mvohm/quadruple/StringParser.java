@@ -100,9 +100,14 @@ final class StringParser {
     if (assignConstant(source, start, end, owner))                // Is it one of the standard constants -- NaN, Infinity etc.?
       return owner;                                               // Yes, the respective value is assigned
 
+    if (end > start && isTypeSuffix(source.charAt(end - 1))) end--;  // "1.5d", "1.5f": the suffix is ignored
+
     this.owner = owner;
-    decompose(source, start, end);                                // Parse and set the owner's fields
-    buildQuadruple();
+    final int hexStart = decompose(source, start, end);           // Parse and set the owner's fields
+    if (hexStart < 0)
+      buildQuadruple();
+    else                                                          // It starts with 0x
+      parseHexLiteral(source, hexStart, end);
     return owner;
   } // Quadruple parse(String source, Quadruple owner) {
 
@@ -161,20 +166,21 @@ final class StringParser {
    * Decomposes the part of the source string between {@code start} and {@code end},
    * containing a floating-point number, into parts, and sets the fields
    * {@link #negative}, {@link #digits}, {@link #digitCount}, and {@link #exp10}.<br>
-   * The syntax is {@code [+|-] digits [. [digits]] [e|E [+|-] digits] [d|D|f|F]},
-   * or {@code [+|-] . digits [e|E [+|-] digits] [d|D|f|F]};
-   * underscores ({@code '_'}) are allowed anywhere before the suffix and ignored. The suffix is ignored, too.
+   * The syntax is {@code [+|-] digits [. [digits]] [e|E [+|-] digits]}, or {@code [+|-] . digits [e|E [+|-] digits]};
+   * underscores ({@code '_'}) are allowed anywhere and ignored.<br>
+   * If the number starts with {@code 0x} or {@code 0X} (after the sign), only {@link #negative} is set,
+   * and the rest is to be parsed by {@link #parseHexLiteral}.
    * @param source the source string, also used in the message of the exception
+   * @return -1 for a decimal number, or the position after {@code 0x} for a hexadecimal one
    * @throws NumberFormatException if the string does not contain a valid number
    */
-  private void decompose(String source, int start, int end) {
-    if (end > start && isTypeSuffix(source.charAt(end - 1))) end--;
-
+  private int decompose(String source, int start, int end) {
     int pos = skipUnderscores(source, start, end);
     negative = false;
     if (pos < end && (source.charAt(pos) == '+' || source.charAt(pos) == '-'))
       negative = source.charAt(pos++) == '-';
 
+    final int numberStart = pos;
     digitCount = 0;
     int sigDigits = 0;            // significant digits found (from the first non-zero one), may exceed digits.length
     int intDigits = 0;            // significant digits before the point
@@ -199,6 +205,8 @@ final class StringParser {
         hasPoint = true;
       } else if (c == 'e' || c == 'E') {
         break;
+      } else if ((c == 'x' || c == 'X') && pos == numberStart + 1 && source.charAt(numberStart) == '0') {
+        return pos + 1;
       } else if (c != '_') {
         throw invalidNumber(source);
       }
@@ -209,7 +217,84 @@ final class StringParser {
     exp10 = (long)intDigits - fractZeros - 1;   // 123.4 -> 2, 0.00123 -> -3 (at least one of the two is zero)
     if (pos < end)                              // pos points to 'e'
       exp10 += parseExponent(source, pos + 1, end);
-  } // private void decompose(String source, int start, int end) {
+    return -1;
+  } // private int decompose(String source, int start, int end) {
+
+  /** The number of significant hexadecimal digits that fit in {@link #mant} */
+  private static final int MAX_HEX_DIGITS = 192 / 4;
+
+  /**
+   * Parses the part of a hexadecimal floating-point literal after {@code 0x} and sets the fields of the owner.
+   * The sign is already in {@link #negative}.<br>
+   * The syntax is {@code hexDigits [. [hexDigits]] p|P [+|-] digits}, or {@code . hexDigits p|P [+|-] digits},
+   * where the exponent is a decimal number, the power of two; it is mandatory, like in {@code Double.parseDouble()}.
+   * Underscores ({@code '_'}) are allowed anywhere and ignored.<br>
+   * The digits that don't fit in {@link #mant} are discarded. It does not affect the result, since the rounding
+   * (half-up) depends only on the first bit after the 128 bits of the mantissa.
+   * @throws NumberFormatException if the string does not contain a valid number
+   */
+  private void parseHexLiteral(String source, int pos, int end) {
+    long s2 = 0, s1 = 0, s0 = 0;  // The mantissa, the first significant digit is in the highest 4 bits of s2
+    int sigDigits = 0;            // significant digits found (from the first non-zero one), may exceed MAX_HEX_DIGITS
+    int intDigits = 0;            // significant digits before the point
+    int fractZeros = 0;           // zeros after the point before the first significant digit
+    boolean hasDigits = false, hasPoint = false;
+
+    for (; pos < end; pos++) {
+      final char c = source.charAt(pos);
+      final int digit = hexDigit(c);
+      if (digit >= 0) {
+        hasDigits = true;
+        if (sigDigits == 0 && digit == 0) {   // A leading zero
+          if (hasPoint) fractZeros++;
+          continue;
+        }
+        if (sigDigits < MAX_HEX_DIGITS) {
+          final long bits = (long)digit << (60 - 4 * (sigDigits & 15));
+          switch (sigDigits >>> 4) {
+            case 0:  s2 |= bits; break;
+            case 1:  s1 |= bits; break;
+            default: s0 |= bits;
+          }
+        }
+        sigDigits++;
+        if (!hasPoint) intDigits++;
+      } else if (c == '.' && !hasPoint) {
+        hasPoint = true;
+      } else if (c == 'p' || c == 'P') {
+        break;
+      } else if (c != '_') {
+        throw invalidNumber(source);
+      }
+    }
+    if (!hasDigits || pos >= end)             // No digits or no exponent
+      throw invalidNumber(source);
+    // The value is mant * 2^-192 * 16^(intDigits - fractZeros) * 2^exponent = mant * 2^(exp2 - 191)
+    long exp2 = 4 * ((long)intDigits - fractZeros) - 1 + parseExponent(source, pos + 1, end);
+
+    owner.negative = negative;
+    if (sigDigits == 0) {
+      owner.assignZero(false);                // Preserves the sign
+      return;
+    }
+
+    final int lz = Long.numberOfLeadingZeros(s2);     // Normalize, lz is 0 to 3
+    if (lz != 0) {
+      s2 = s2 << lz | s1 >>> (64 - lz);
+      s1 = s1 << lz | s0 >>> (64 - lz);
+      s0 <<= lz;
+    }
+    mant[0] = s2; mant[1] = s1; mant[2] = s0;
+    assignRounded(exp2 - lz + EXPONENT_BIAS, EXACT_HALF);
+  } // private void parseHexLiteral(String source, int pos, int end) {
+
+  /** Returns the value of the hexadecimal digit, or -1 if the character is not a hexadecimal digit (ASCII only) */
+  private static int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  } // private static int hexDigit(char c) {
 
   /**
    * Parses the exponent of the number (the part after 'e'), with optional sign.
@@ -284,12 +369,7 @@ final class StringParser {
 
     long exp2 = findNormalizedMantissa(count);        // N ~= mant * 2^(exp2 - 191)
     exp2 += multiplyByPowerOfTen(exp10 - (count - 1)); // N * 10^k ~= mant * 2^(exp2 - 191)
-    exp2 += EXPONENT_BIAS;
-
-    if (exp2 > 0)
-      assignNormal(exp2);
-    else
-      assignSubnormal(exp2);
+    assignRounded(exp2 + EXPONENT_BIAS, ROUNDING_THRESHOLD);
   } // private void buildQuadruple() {
 
   /**
@@ -437,17 +517,34 @@ final class StringParser {
   private static final int ROUNDING_BITS = 58;
   private static final long ROUNDING_THRESHOLD = (1L << ROUNDING_BITS - 1) - 1;
 
+  /** The threshold for exact values of {@link #mant} (hexadecimal literals): exactly 1/2 ulp */
+  private static final long EXACT_HALF = 1L << ROUNDING_BITS - 1;
+
+  /**
+   * Assigns the value {@code mant * 2^(exp2 - EXPONENT_BIAS - 191)} to the owner, rounding it to a normal
+   * or subnormal value, depending on the exponent
+   * @param exp2 the biased binary exponent
+   * @param threshold the minimum value of the higher {@link #ROUNDING_BITS} discarded bits that is rounded up
+   */
+  private void assignRounded(long exp2, long threshold) {
+    if (exp2 > 0)
+      assignNormal(exp2, threshold);
+    else
+      assignSubnormal(exp2, threshold);
+  } // private void assignRounded(long exp2, long threshold) {
+
   /**
    * Assigns the value {@code mant * 2^(exp2 - EXPONENT_BIAS - 191)} to the owner, rounding the mantissa to 128 bits
    * (plus the implicit unity)
    * @param exp2 the biased binary exponent, positive
+   * @param threshold see {@link #assignRounded}
    */
-  private void assignNormal(long exp2) {
+  private void assignNormal(long exp2, long threshold) {
     final long s2 = mant[0], s1 = mant[1], s0 = mant[2];
     long mantHi = s2 << 1 | s1 >>> 63;          // The highest bit of s2 is the implicit unity
     long mantLo = s1 << 1 | s0 >>> 63;
     final long roundingBits = (s0 & ~HIGH_BIT) >>> (63 - ROUNDING_BITS);  // 63 discarded bits
-    if (roundingBits >= ROUNDING_THRESHOLD && ++mantLo == 0 && ++mantHi == 0)
+    if (roundingBits >= threshold && ++mantLo == 0 && ++mantHi == 0)
       exp2++;                                   // 1.11..11 got rounded up to 10.00..00
 
     if (exp2 > EXPONENT_OF_MAX_VALUE) {         // Infinity
@@ -457,15 +554,16 @@ final class StringParser {
     owner.exponent = (int)exp2;
     owner.mantHi = mantHi;
     owner.mantLo = mantLo;
-  } // private void assignNormal(long exp2) {
+  } // private void assignNormal(long exp2, long threshold) {
 
   /**
    * Assigns the subnormal value {@code mant * 2^(exp2 - EXPONENT_BIAS - 191)} to the owner,
    * shifting the mantissa to the right as needed for a subnormal value and rounding it.
    * The result may be 0 or {@code MIN_NORMAL}, depending on the rounding.
    * @param exp2 the biased binary exponent, not positive
+   * @param threshold see {@link #assignRounded}
    */
-  private void assignSubnormal(long exp2) {
+  private void assignSubnormal(long exp2, long threshold) {
     // A subnormal value is mantissa * 2^(1 - EXPONENT_BIAS - 128), so the mantissa is mant >> (64 - exp2)
     final long shift = 64 - exp2;
     if (shift >= 192 + ROUNDING_BITS) {         // Far below MIN_VALUE / 2
@@ -477,13 +575,13 @@ final class StringParser {
     long mantHi = bitsOfMant(sh + 64);
     int exponent = 0;
     final long roundingBits = bitsOfMant(sh - ROUNDING_BITS) & ((1L << ROUNDING_BITS) - 1);
-    if (roundingBits >= ROUNDING_THRESHOLD && ++mantLo == 0 && ++mantHi == 0)
+    if (roundingBits >= threshold && ++mantLo == 0 && ++mantHi == 0)
       exponent = 1;                             // Rounded up to MIN_NORMAL
 
     owner.exponent = exponent;
     owner.mantHi = mantHi;
     owner.mantLo = mantLo;
-  } // private void assignSubnormal(long exp2) {
+  } // private void assignSubnormal(long exp2, long threshold) {
 
   /**
    * Returns 64 bits of {@link #mant} (as a 192-bit number, padded with zeros above), starting from the given bit

@@ -502,6 +502,11 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * A numeric string may end with a type suffix, {@code 'd'}, {@code 'D'}, {@code 'f'}, or {@code 'F'},
    * like in {@link Double#parseDouble(String)}. It is ignored and does not affect the precision: {@code "0.1f"}
    * gives the same value as {@code "0.1"}.<br>
+   * Hexadecimal floating-point literals, e.g. {@code "0x1.8p1"} (equal to 3.0), are accepted, too, with the same
+   * syntax as in {@link Double#parseDouble(String)}: the exponent after {@code 'p'} is mandatory, it is a decimal
+   * number, the power of two. Underscores are not allowed between {@code '0'} and {@code 'x'}.
+   * Unlike decimal strings (see below), they are always rounded exactly: to the nearest {@code Quadruple} value,
+   * or up (by magnitude) if the value is exactly in the middle.<br>
    * The admittable string designations for special values are the following:<ul>
    * <li>"Quadruple.MIN_VALUE", <li>"MIN_VALUE", <li>"Quadruple.MAX_VALUE", <li>"MAX_VALUE",
    * <li>"Quadruple.MIN_NORMAL", <li>"MIN_NORMAL", <li>"Quadruple.NaN", <li>"NaN",

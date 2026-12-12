@@ -11,6 +11,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Named;
@@ -53,6 +54,8 @@ public class StringParsingData {
   private static final int NEAR_MIDPOINT_COUNT = scaled(2000);
   private static final int TIE_COUNT          = scaled(300);
   private static final int DOUBLE_COUNT       = scaled(500);
+  private static final int HEX_COUNT          = scaled(3000);
+  private static final int HEX_MIDPOINT_COUNT = scaled(1000);
 
   /** The decimal exponents of MAX_VALUE (1.76e646456993) and MIN_VALUE (6.67e-646457032) */
   private static final long MAX_EXP10 = 646_456_993L, MIN_EXP10 = -646_457_032L;
@@ -289,6 +292,9 @@ public class StringParsingData {
                      "- 1", "1 e5", "1,5", "1,000", "abc", "1a", "a1", "0x", "#1", "1%", "∞", "١", "1/2",
                      "NaN1", "Na N", "nan.", "Infinityx", "Inf", "+-Infinity", "--Infinity", "++Infinity",
                      "--NaN", "+-MAX_VALUE", "--NEGATIVE_INFINITY", "- NaN", "-_NaN", "-MAX", "-Quadruple.",
+                     "0x1", "0x1.8", "0x1f", "0xp1", "0x.p1", "0x1p", "0x1pf", "0x1p+", "0x1.2.3p1", "0x1gp1", "0x1p1.5",
+                     "0x1pa", "0x-1p1", "00x1p1", "0_x1p1", "1x1p1", "0.x1p1", "x1p1", "0x 1p1", "0x1p1p1", "1p1",
+                     "0x0x1p1", "0x1p0x1", "0x1p1dd",
                      "d", "F", "-f", ".d", "ed", "1ed", "1e+f", "1dd", "1fd", "1d5", "1 d", "1d_", "d1", "1l",
                      "NaNd", "Infinityf", "MAX_VALUEd",
                      "MAX", "Quadruple.", "Double.MAX_VALUE", "Quadruple.MAX_VALUE.", "Quadruple. MAX_VALUE",
@@ -334,9 +340,82 @@ public class StringParsingData {
             new BigInteger("123456789012345678901234567890123456789012345678901234567890123456789"), -68));
   }
 
-  /** BUG-19: hexadecimal floating-point literals, accepted by {@code Double.parseDouble()} */
+  /**
+   * BUG-19: hexadecimal floating-point literals, accepted by {@code Double.parseDouble()}: hand-written,
+   * random ones with 1 to 60 digits, and exact midpoints between adjacent Quadruple values
+   * with their closest neighbours, that differ from them by a unit of one of the digits down to 40 digits below
+   */
   public static Stream<Arguments> hexLiterals() {
-    return Stream.of(
+    final Random random = new Random(RandomGenerator.DEFAULT_RANDOM_SEED);
+    final List<Arguments> list = new ArrayList<>(handWrittenHex());
+    for (int i = 0; i < HEX_COUNT; i++) {
+      final BigInteger digits = new BigInteger(4 * (1 + random.nextInt(60)), random);
+      final long magnitude = switch (random.nextInt(4)) {    // the exponent of the highest bit + 1
+        case 0  -> random.nextInt(2001) - 1000;
+        case 1  -> 1 - EXPONENT_BIAS - 131 + random.nextInt(135);               // subnormal and around
+        case 2  -> (long)EXPONENT_BIAS + random.nextInt(5);                     // around MAX_VALUE
+        default -> (long)((random.nextDouble() * 2 - 1) * EXPONENT_BIAS);
+      };
+      list.add(randomHexForm(random, digits, magnitude - digits.bitLength()));
+    }
+    final List<Quadruple> values = new ArrayList<>(List.of(
+        new Quadruple(false, 0, 0, 0), new Quadruple(false, 0, 0, 1), new Quadruple(false, 0, -1L, -1L),
+        new Quadruple(false, 1, 0, 0), new Quadruple(false, (int)EXPONENT_OF_MAX_VALUE, -1L, -1L),
+        new Quadruple(false, EXPONENT_OF_ONE, 0, 0), new Quadruple(false, EXPONENT_OF_ONE, -1L, -1L)));
+    new RandomGenerator().quadruples(HEX_MIDPOINT_COUNT).forEach(values::add);
+    for (int i = 0; i < HEX_MIDPOINT_COUNT; i++)                                // subnormal
+      values.add(new Quadruple(false, 0, random.nextLong() >>> random.nextInt(64), random.nextLong()));
+    for (final Quadruple q : values) {
+      final BigInteger mant = significandOf(q);
+      final long lsb = Math.max(q.exponent() & 0xFFFF_FFFFL, 1) - EXPONENT_BIAS - 128;
+      final int shift = random.nextInt(4) + 4 * random.nextInt(41);
+      final BigInteger midpoint = mant.shiftLeft(1).add(ONE).shiftLeft(shift);
+      for (final BigInteger digits : new BigInteger[] {midpoint, midpoint.subtract(ONE), midpoint.add(ONE)})
+        list.add(randomHexForm(random, digits, lsb - 1 - shift));
+    }
+    return list.stream();
+  }
+
+  /** The mantissa of q as an integer, with the implicit unity for normal values */
+  private static BigInteger significandOf(Quadruple q) {
+    final BigInteger mant = new BigInteger(String.format("%016x%016x", q.mantHi(), q.mantLo()), 16);
+    return q.exponent() == 0? mant : mant.setBit(128);
+  }
+
+  /** Writes {@code ±digits * 2^exp2} as a hexadecimal literal in a random form */
+  private static Arguments randomHexForm(Random random, BigInteger digits, long exp2) {
+    final boolean negative = random.nextBoolean();
+    final String zeros = "0".repeat(random.nextInt(4) == 0? random.nextInt(20) : 0);
+    final int trailing = random.nextInt(4) == 0? random.nextInt(4) : 0;
+    final String ds = zeros + digits.toString(16) + "0".repeat(trailing);
+    final int point = random.nextInt(ds.length() + 2) - 1;                      // -1: no point
+    final long exponent = exp2 - 4L * trailing + (point < 0? 0 : 4L * (ds.length() - point));
+    String s = "0x" + (point < 0? ds : ds.substring(0, point) + "." + ds.substring(point)) + "p";
+    if (random.nextBoolean()) s = s.toUpperCase();
+    s = (negative? "-" : random.nextInt(4) == 0? "+" : "") + s
+        + (exponent >= 0 && random.nextBoolean()? "+" : "") + exponent
+        + (random.nextInt(4) == 0? "dDfF".charAt(random.nextInt(4)) : "");
+    return hex(s, negative, digits, exp2);
+  }
+
+  /** Random doubles of the whole range, including subnormal ones, and special values */
+  public static DoubleStream doubles() {
+    return DoubleStream.concat(
+        DoubleStream.of(0.0, -0.0, 1, -1, Double.MIN_VALUE, Double.MAX_VALUE, Double.MIN_NORMAL,
+                        Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY),
+        DoubleStream.concat(new RandomGenerator().doubles(DOUBLE_COUNT), new RandomGenerator().subnormalDoubles(DOUBLE_COUNT)));
+  }
+
+  private static List<Arguments> handWrittenHex() {
+    return List.of(
+        hex("0x0p0",       false, ZERO, 0),
+        hex("-0x0.00p5",   true,  ZERO, 0),
+        hex("0x0p99999999999999999999", false, ZERO, 0),
+        hex("0x1.p1",      false, ONE, 1),
+        hex("0x_1_0.8_p1_0", false, BigInteger.valueOf(0x108), 10 - 4),
+        hex(" 0xap+00f ",  false, BigInteger.valueOf(10), 0),
+        hex("0x1p99999999999999999999",   false, ONE, Long.MAX_VALUE / 4),       // Infinity
+        hex("-0x1p-99999999999999999999", true,  ONE, Long.MIN_VALUE / 4),       // -0
         hex("0x1p3",       false, ONE, 3),
         hex("0X1P3",       false, ONE, 3),
         hex("0x1.8p1",     false, BigInteger.valueOf(0x18), 1 - 4),
