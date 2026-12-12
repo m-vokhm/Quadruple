@@ -502,8 +502,10 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
    * The admittable string designations for special values are the following:<ul>
    * <li>"Quadruple.MIN_VALUE", <li>"MIN_VALUE", <li>"Quadruple.MAX_VALUE", <li>"MAX_VALUE",
    * <li>"Quadruple.MIN_NORMAL", <li>"MIN_NORMAL", <li>"Quadruple.NaN", <li>"NaN",
-   * <li>"Quadruple.NEGATIVE_INFINITY", <li>"NEGATIVE_INFINITY", <LI>"-INFINITY",
-   * <li>"Quadruple.POSITIVE_INFINITy", <li>"POSITIVE_INFINITY", <li>"INFINITY", <li>"+INFINITY".</ul>
+   * <li>"Quadruple.NEGATIVE_INFINITY", <li>"NEGATIVE_INFINITY",
+   * <li>"Quadruple.POSITIVE_INFINITY", <li>"POSITIVE_INFINITY", <li>"INFINITY".</ul>
+   * Any of them may be preceded by a sign, {@code '+'} or {@code '-'}. The minus negates the value,
+   * e.g. {@code "-MAX_VALUE"}, {@code "-INFINITY"}; the sign of NaN is ignored.<br>
    *<br>
    * If the exact value of the  number represented by the input string is greater
    * than the nearest exact {@code Quadruple} value by less than

@@ -3,6 +3,11 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.3.0 (unreleased)
+
+- `Quadruple(String)` and `assign(String)` accept a sign before any designation of a special value,
+  e.g. `"-MAX_VALUE"`, `"-NaN"` (the sign of NaN is ignored) (BUG-18).
+
 ## 1.2.4 (2026-12)
 
 Faster arithmetic and conversions from and to `BigDecimal`; no changes in the API,

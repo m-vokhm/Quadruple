@@ -288,6 +288,7 @@ public class StringParsingData {
                      "+-1", "-+1", "--1", "++1", "1-", "1+", "1.2.3", "1..2", "1e2.5", "1e2e3", "1ee2", "1 2", "1. 5",
                      "- 1", "1 e5", "1,5", "1,000", "abc", "1a", "a1", "0x", "#1", "1%", "∞", "١", "1/2",
                      "NaN1", "Na N", "nan.", "Infinityx", "Inf", "+-Infinity", "--Infinity", "++Infinity",
+                     "--NaN", "+-MAX_VALUE", "--NEGATIVE_INFINITY", "- NaN", "-_NaN", "-MAX", "-Quadruple.",
                      "MAX", "Quadruple.", "Double.MAX_VALUE", "Quadruple.MAX_VALUE.", "Quadruple. MAX_VALUE",
                      // from the old tests
                      "Blazing nonsense", "123e.123", "-123.321ee345", "1.2345e+5.5", "1.2345e-5.5", ".e35");

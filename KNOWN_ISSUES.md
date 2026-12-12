@@ -450,7 +450,7 @@ exactly by `Quadruple(String)`.
 
 ## BUG-18 — a sign before a designation of a special value is not accepted (except INFINITY)
 
-**Status:** open; to be implemented in the next release
+**Status:** fixed (2026-12-12)
 **Found:** 2026-11-20
 **Where:** `NumberParser.parse()`: the whole string is looked up in `QUADRUPLE_CONSTS`
 
@@ -465,7 +465,10 @@ new Quadruple("-MAX_VALUE");    // NumberFormatException (the message shows "-ma
 So `"-NEGATIVE_INFINITY"` gives +Infinity. The javadoc of `assign(String)` should describe it.
 The message of the exception should show the original string (with the separators '_').
 
-**Tests:** `StringParsingTest.shouldAcceptSignBeforeDesignations` (disabled; 15 cases, all fail).
+**Fix:** `StringParser.assignConstant()` strips the sign, looks up the designation, and negates the value if needed.
+
+**Tests:** `StringParsingTest.shouldAcceptSignBeforeDesignations` (15 cases);
+invalid combinations (`"--NaN"`, `"- NaN"`, etc.) are in `StringParsingTest.shouldRejectInvalidStrings`.
 
 ## BUG-19 — the suffixes `d`, `D`, `f`, `F` and hexadecimal literals are not accepted
 

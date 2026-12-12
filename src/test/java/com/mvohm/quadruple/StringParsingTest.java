@@ -82,8 +82,6 @@ public class StringParsingTest {
     }
   }
 
-  @Disabled("BUG-18: a sign before a designation of a special value (except INFINITY) is not accepted,"
-            + " e.g. \"-NaN\" (accepted by Double.parseDouble()) or \"-MAX_VALUE\", see KNOWN_ISSUES.md")
   @ParameterizedTest(name = "{0}")
   @MethodSource(DATA + "signedNames")
   void shouldAcceptSignBeforeDesignations(String s, Quadruple expected) {

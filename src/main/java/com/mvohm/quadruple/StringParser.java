@@ -48,7 +48,7 @@ final class StringParser {
   private static final long EXP10_SATURATION = 1_000_000_000_000L;
 
   /**
-   * Designations of special values (in lower case, compared ignoring case)
+   * Designations of special values without a sign (in lower case, compared ignoring case)
    * recognized by {@link StringParser#parse(String, Quadruple)}, and the respective values in {@link #CONST_VALUES}
    */
   private static final String[] CONST_NAMES = {
@@ -56,8 +56,8 @@ final class StringParser {
     "quadruple.max_value",          "max_value",
     "quadruple.min_normal",         "min_normal",
     "quadruple.nan",                "nan",
-    "quadruple.negative_infinity",  "negative_infinity",  "-infinity",
-    "quadruple.positive_infinity",  "positive_infinity",  "infinity",   "+infinity",
+    "quadruple.negative_infinity",  "negative_infinity",
+    "quadruple.positive_infinity",  "positive_infinity",  "infinity",
   };
 
   private static final Quadruple[] CONST_VALUES = {
@@ -65,8 +65,8 @@ final class StringParser {
     MAX_VALUE,                      MAX_VALUE,
     MIN_NORMAL,                     MIN_NORMAL,
     NaN,                            NaN,
-    NEGATIVE_INFINITY,              NEGATIVE_INFINITY,    NEGATIVE_INFINITY,
-    POSITIVE_INFINITY,              POSITIVE_INFINITY,    POSITIVE_INFINITY, POSITIVE_INFINITY,
+    NEGATIVE_INFINITY,              NEGATIVE_INFINITY,
+    POSITIVE_INFINITY,              POSITIVE_INFINITY,    POSITIVE_INFINITY,
   };
 
   Quadruple owner;
@@ -97,15 +97,36 @@ final class StringParser {
     while (start < end && source.charAt(start) <= ' ') start++;   // Skip leading and trailing whitespace
     while (end > start && source.charAt(end - 1) <= ' ') end--;   // the same way as String.trim() does
 
-    final Quadruple qConst = findConstant(source, start, end);    // Is it one of the standard constants -- NaN, Infinity etc.?
-    if (qConst != null)                                           // Yes
-      return owner.assign(qConst);                                // respective Quadruple value
+    if (assignConstant(source, start, end, owner))                // Is it one of the standard constants -- NaN, Infinity etc.?
+      return owner;                                               // Yes, the respective value is assigned
 
     this.owner = owner;
     decompose(source, start, end);                                // Parse and set the owner's fields
     buildQuadruple();
     return owner;
   } // Quadruple parse(String source, Quadruple owner) {
+
+  /**
+   * If the part of the source string between {@code start} and {@code end} is a designation of a special value
+   * with an optional sign before it, assigns the respective value to the owner.
+   * The minus negates the value, so that "-NEGATIVE_INFINITY" is the positive infinity; the sign of NaN is ignored.
+   * @return {@code true} if the value is assigned, {@code false} if it's not a designation of a special value
+   */
+  private static boolean assignConstant(String source, int start, int end, Quadruple owner) {
+    boolean minus = false;
+    if (start < end && (source.charAt(start) == '+' || source.charAt(start) == '-'))
+      minus = source.charAt(start++) == '-';
+    if (start == end || source.charAt(start) <= '9')              // A digit or a point: the common case, a number
+      return false;
+
+    final Quadruple qConst = findConstant(source, start, end);
+    if (qConst == null)
+      return false;
+    owner.assign(qConst);
+    if (minus && qConst != NaN)
+      owner.negate();
+    return true;
+  } // private static boolean assignConstant(String source, int start, int end, Quadruple owner) {
 
   /**
    * Checks whether the part of the source string between {@code start} and {@code end}
