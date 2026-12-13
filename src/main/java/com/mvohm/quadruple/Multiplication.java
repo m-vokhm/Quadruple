@@ -21,7 +21,8 @@ package com.mvohm.quadruple;
 import static com.mvohm.quadruple.MantissaOps.exponentWouldExceedBounds;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_ONE;
-import static com.mvohm.quadruple.UnsignedOps.carry;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarry;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarryOfSmall;
 import static com.mvohm.quadruple.UnsignedOps.unsignedMultiplyHigh;
 
 /**
@@ -100,35 +101,37 @@ final class Multiplication {
     final long hlLo = aHi * bLo, hlHi = unsignedMultiplyHigh(aHi, bLo);
     final long hhLo = aHi * bHi, hhHi = unsignedMultiplyHigh(aHi, bHi);
 
-    long sum = llHi + lhLo, carry = carry(llHi, lhLo, sum);
+    long sum = llHi + lhLo, carry = branchlessCarry(llHi, lhLo, sum);
     final long w1 = sum + hlLo;                                 // bits 64..127 of P
-    carry += carry(sum, hlLo, w1);
+    carry += branchlessCarry(sum, hlLo, w1);
 
-    sum = lhHi + hlHi;   long carry2 = carry(lhHi, hlHi, sum);
-    long w2 = sum + hhLo;   carry2 += carry(sum, hhLo, w2);
-    sum = w2 + carry;    carry2 += carry(w2, carry, sum);
+    sum = lhHi + hlHi;   long carry2 = branchlessCarry(lhHi, hlHi, sum);
+    long w2 = sum + hhLo;   carry2 += branchlessCarry(sum, hhLo, w2);
+    sum = w2 + carry;    carry2 += branchlessCarryOfSmall(w2, sum);
     w2 = sum;
     long w3 = hhHi + carry2;                                    // a * b < 2^256, no carry out of here
 
     // + 2^128 * (a + b) + 2^256
-    sum = w2 + aLo;   carry = carry(w2, aLo, sum);
-    w2 = sum + bLo;   carry += carry(sum, bLo, w2);             // bits 128..191 of P
-    sum = w3 + aHi;   long intPart = 1 + carry(w3, aHi, sum);
-    w3 = sum + bHi;   intPart += carry(sum, bHi, w3);
-    sum = w3 + carry; intPart += carry(w3, carry, sum);
+    sum = w2 + aLo;   carry = branchlessCarry(w2, aLo, sum);
+    w2 = sum + bLo;   carry += branchlessCarry(sum, bLo, w2);   // bits 128..191 of P
+    sum = w3 + aHi;   long intPart = 1 + branchlessCarry(w3, aHi, sum);
+    w3 = sum + bHi;   intPart += branchlessCarry(sum, bHi, w3);
+    sum = w3 + carry; intPart += branchlessCarryOfSmall(w3, sum);
     w3 = sum;                                                   // bits 192..255 of P; intPart = bits 256, 257 (1..3)
 
     if (productExponent + (intPart > 1? 1 : 0) <= 0)           // Result is subnormal: round it only once,
       return makeSubnormalProduct(q, intPart, w3, w2, productExponent); // at the position of its LSB
 
-    long mantHi = w3, mantLo = w2, roundingBit = w1 >>> 63;
-    if (intPart > 1) {                                          // P >= 2^257, the product of the mantissas >= 2
-      productExponent++;
-      roundingBit = w2 & 1;
-      mantLo = w2 >>> 1 | w3 << 63;
-      mantHi = w3 >>> 1 | intPart << 63;                        // the lower bit of intPart; its higher bit is the implicit unity
-    }
-    if (roundingBit != 0 && ++mantLo == 0 && ++mantHi == 0)    // Rounding overflows the mantissa, it becomes 2.0
+    // If P >= 2^257, the product of the mantissas is >= 2 and has to be shifted right by 1 bit. It's as likely as not,
+    // therefore it's done without branching
+    final int shift = (int)(intPart >>> 1);                     // 1 if P >= 2^257, otherwise 0
+    final long mask = -(long)shift;                             // all ones if P >= 2^257, otherwise 0
+    final long roundingBit = w1 >>> 63 & ~mask | w2 & 1 & mask;
+    productExponent += shift;
+    long mantLo = w2 >>> shift | w3 << 63 & mask;
+    long mantHi = w3 >>> shift | intPart << 63 & mask;          // the lower bit of intPart; its higher bit is the implicit unity
+    mantLo += roundingBit;
+    if (mantLo == 0 && roundingBit != 0 && ++mantHi == 0)      // Rounding overflows the mantissa, it becomes 2.0
       productExponent++;
     if (productExponent > EXPONENT_OF_MAX_VALUE)                // Overflow, return infinity
       return q.assignInfinity(false);

@@ -45,6 +45,29 @@ final class UnsignedOps {
   } // static long carry(long x, long y, long sum) {
 
   /**
+   * Returns the same value as {@link #carry(long, long, long)}, but computes it without a comparison.
+   * The JIT compiler may turn the comparison into a conditional jump, and the carry out of random words is unpredictable,
+   * so that a mispredicted jump costs much more than these few bitwise operations.
+   * Where the carries are predictable or few, {@code carry()} may be faster.
+   * @param x the first summand
+   * @param y the second summand
+   * @param sum {@code x + y}
+   */
+  static long branchlessCarry(long x, long y, long sum) {
+    return (x & y | (x | y) & ~sum) >>> 63;
+  } // static long branchlessCarry(long x, long y, long sum) {
+
+  /**
+   * Returns the carry (0 or 1) out of the unsigned addition {@code sum = x + y}, where {@code y} is non-negative
+   * (as a signed value), without a comparison, see {@link #branchlessCarry(long, long, long)}
+   * @param x the first summand
+   * @param sum {@code x + y}
+   */
+  static long branchlessCarryOfSmall(long x, long sum) {
+    return (x & ~sum) >>> 63;                                 // The highest bit could only change from 1 to 0 by wrapping around
+  } // static long branchlessCarryOfSmall(long x, long sum) {
+
+  /**
    * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
    * @param x the minuend
    * @param y the subtrahend
