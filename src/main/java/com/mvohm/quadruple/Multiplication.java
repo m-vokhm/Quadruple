@@ -64,6 +64,9 @@ final class Multiplication {
 
   /**
    * Multiplies {@code q} by the given {@code Quadruple} factor, ignoring the signs.
+   * <br>The calculation is divided into this method, {@link #multMantissas}, {@link #addFactors} and {@link #roundProduct}
+   * to keep each of them smaller than 325 bytes of bytecode, otherwise the JIT compiler would not inline them
+   * into the caller's code (see the {@code FreqInlineSize} option of the JVM).
    * <br>The product of the mantissas with their implicit unities, {@code P = (2^128 + a) * (2^128 + b)},
    * is computed in local variables as {@code 2^256 + 2^128 * (a + b) + a * b},
    * where {@code a * b} is a 256-bit value obtained from four 64 x 64-bit products.
@@ -95,6 +98,16 @@ final class Multiplication {
       else              { bHi = normHi; bLo = normLo; }
     }
 
+    return multMantissas(q, aHi, aLo, bHi, bLo, productExponent);
+  } // private static Quadruple multUnsigned(Quadruple q, Quadruple factor) {
+
+  /**
+   * Computes the product {@code a * b} of the fractional parts of the mantissas, then completes the multiplication
+   * @param productExponent the preliminary biased exponent of the product (as if the product were less than 2)
+   * @return {@code q} with the new value
+   * @see #multUnsigned
+   */
+  private static Quadruple multMantissas(Quadruple q, long aHi, long aLo, long bHi, long bLo, long productExponent) {
     // a * b: the lowest word (aLo * bLo) is not needed, only the carries out of the word above it
     final long llHi = unsignedMultiplyHigh(aLo, bLo);
     final long lhLo = aLo * bHi, lhHi = unsignedMultiplyHigh(aLo, bHi);
@@ -106,19 +119,34 @@ final class Multiplication {
     carry += branchlessCarry(sum, hlLo, w1);
 
     sum = lhHi + hlHi;   long carry2 = branchlessCarry(lhHi, hlHi, sum);
-    long w2 = sum + hhLo;   carry2 += branchlessCarry(sum, hhLo, w2);
+    final long w2 = sum + hhLo;   carry2 += branchlessCarry(sum, hhLo, w2);
     sum = w2 + carry;    carry2 += branchlessCarryOfSmall(w2, sum);
-    w2 = sum;
-    long w3 = hhHi + carry2;                                    // a * b < 2^256, no carry out of here
+    final long w3 = hhHi + carry2;                              // a * b < 2^256, no carry out of here
+    return addFactors(q, aHi, aLo, bHi, bLo, w3, sum, w1, productExponent);
+  } // private static Quadruple multMantissas(Quadruple q, long aHi, long aLo, long bHi, long bLo, long productExponent) {
 
-    // + 2^128 * (a + b) + 2^256
-    sum = w2 + aLo;   carry = branchlessCarry(w2, aLo, sum);
+  /**
+   * Adds {@code 2^128 * (a + b) + 2^256} to the product {@code a * b}, given by its higher words {@code w3:w2:w1},
+   * then completes the multiplication
+   * @return {@code q} with the new value
+   * @see #multUnsigned
+   */
+  private static Quadruple addFactors(Quadruple q, long aHi, long aLo, long bHi, long bLo, long w3, long w2, long w1, long productExponent) {
+    long sum = w2 + aLo;   long carry = branchlessCarry(w2, aLo, sum);
     w2 = sum + bLo;   carry += branchlessCarry(sum, bLo, w2);   // bits 128..191 of P
     sum = w3 + aHi;   long intPart = 1 + branchlessCarry(w3, aHi, sum);
     w3 = sum + bHi;   intPart += branchlessCarry(sum, bHi, w3);
     sum = w3 + carry; intPart += branchlessCarryOfSmall(w3, sum);
-    w3 = sum;                                                   // bits 192..255 of P; intPart = bits 256, 257 (1..3)
+    return roundProduct(q, intPart, sum, w2, w1, productExponent); // sum = bits 192..255 of P; intPart = bits 256, 257 (1..3)
+  } // private static Quadruple addFactors(Quadruple q, long aHi, long aLo, long bHi, long bLo, long w3, long w2, long w1, ...
 
+  /**
+   * Normalizes and rounds the product of the mantissas {@code P}, given by its integer part and its higher bits
+   * {@code w3:w2:w1} (bits 64..255), and assigns the result to {@code q} (except the sign)
+   * @return {@code q} with the new value
+   * @see #multUnsigned
+   */
+  private static Quadruple roundProduct(Quadruple q, long intPart, long w3, long w2, long w1, long productExponent) {
     if (productExponent + (intPart > 1? 1 : 0) <= 0)           // Result is subnormal: round it only once,
       return makeSubnormalProduct(q, intPart, w3, w2, productExponent); // at the position of its LSB
 
@@ -140,7 +168,7 @@ final class Multiplication {
     q.mantLo = mantLo;
     q.exponent = (int)productExponent;
     return q;
-  } // private static Quadruple multUnsigned(Quadruple q, Quadruple factor) {
+  } // private static Quadruple roundProduct(Quadruple q, long intPart, long w3, long w2, long w1, long productExponent) {
 
   /**
    * Assigns to {@code q} the subnormal value of the product of two mantissas, given by its higher bits

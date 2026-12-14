@@ -1696,8 +1696,6 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
 
   /** Just for convenience: 0x8000_0000_0000_0000L; (== Long.MIN_VALUE) */
   static final long HIGH_BIT          = 0x8000_0000_0000_0000L;
-  /** Just for convenience: 0x8000_0000_0000_0000L; */
-  static final long BIT_63            = HIGH_BIT;
 
   /** Just for convenience: 0x0000_0000_FFFF_FFFFL */
   static final long LOWER_32_BITS     = 0x0000_0000_FFFF_FFFFL;

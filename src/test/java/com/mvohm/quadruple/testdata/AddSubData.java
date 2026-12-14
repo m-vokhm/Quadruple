@@ -143,11 +143,11 @@ public class AddSubData {
         pair("MAX_VALUE", max, "1", one),
         pair("MAX_VALUE", max, "MIN_VALUE", minValue)));
 
-    // Exponent gaps around the length of the mantissa, b = a power of 2, all bits set, the highest bit only
+    // Exponent gaps around the length of the mantissa and multiples of 64 (shifts by whole words), b = a power of 2, all bits set, the highest bit only
     final ExactValue[] firsts = { one, one.add(pow2(-1)), pow2(1).subtract(pow2(-127)) };
     final String[] firstNames = { "1", "1.5", "2 - ulp" };
     for (int i = 0; i < firsts.length; i++)
-      for (int gap = 125; gap <= 133; gap++) {
+      for (final int gap : new int[] { 0, 1, 2, 62, 63, 64, 65, 66, 125, 126, 127, 128, 129, 130, 131, 132, 133, 190, 191, 192, 193, 256 }) {
         final ExactValue p = pow2(-gap);
         pairs.add(pair(firstNames[i], firsts[i], "2^-" + gap, p));
         pairs.add(pair(firstNames[i], firsts[i], "(2 - ulp) * 2^-" + gap, p.multiply(pow2(1).subtract(pow2(-127)))));

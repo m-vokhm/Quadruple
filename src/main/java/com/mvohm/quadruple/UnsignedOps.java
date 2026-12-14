@@ -69,6 +69,17 @@ final class UnsignedOps {
 
   /**
    * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
+   * without a comparison, see {@link #branchlessCarry(long, long, long)}
+   * @param x the minuend
+   * @param y the subtrahend
+   * @param difference {@code x - y}
+   */
+  static long branchlessBorrow(long x, long y, long difference) {
+    return (~x & y | (~x | y) & difference) >>> 63;
+  } // static long branchlessBorrow(long x, long y, long difference) {
+
+  /**
+   * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
    * @param x the minuend
    * @param y the subtrahend
    * @param difference {@code x - y}
