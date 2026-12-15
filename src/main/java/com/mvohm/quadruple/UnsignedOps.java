@@ -79,6 +79,16 @@ final class UnsignedOps {
   } // static long branchlessBorrow(long x, long y, long difference) {
 
   /**
+   * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}, where {@code y} is non-negative
+   * (as a signed value), without a comparison, see {@link #branchlessCarry(long, long, long)}
+   * @param x the minuend
+   * @param difference {@code x - y}
+   */
+  static long branchlessBorrowOfSmall(long x, long difference) {
+    return (~x & difference) >>> 63;                          // The highest bit could only change from 0 to 1 by wrapping around
+  } // static long branchlessBorrowOfSmall(long x, long difference) {
+
+  /**
    * Returns the borrow (0 or 1) out of the unsigned subtraction {@code difference = x - y}
    * @param x the minuend
    * @param y the subtrahend

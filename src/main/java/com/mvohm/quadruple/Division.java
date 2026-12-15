@@ -21,8 +21,9 @@ package com.mvohm.quadruple;
 import static com.mvohm.quadruple.MantissaOps.exponentWouldExceedBounds;
 import static com.mvohm.quadruple.MantissaOps.makeSubnormal;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_ONE;
-import static com.mvohm.quadruple.UnsignedOps.borrow;
-import static com.mvohm.quadruple.UnsignedOps.carry;
+import static com.mvohm.quadruple.UnsignedOps.branchlessBorrow;
+import static com.mvohm.quadruple.UnsignedOps.branchlessBorrowOfSmall;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarryOfSmall;
 
 /**
  * Implementation of division.
@@ -66,8 +67,8 @@ final class Division {
   } // static Quadruple divide(Quadruple q, Quadruple divisor) {
 
   /** The number of bits of the quotient computed at each step of {@link #divideMantissas} */
-  private static final int DIGIT_BITS = 43;
-  /** Subtracted from the estimate of each digit so that it never exceeds the exact value (whose error is less than 0.01) */
+  private static final int DIGIT_BITS = 44;
+  /** Subtracted from the estimate of each digit so that it never exceeds the exact value (whose error is less than 0.02) */
   private static final double DIGIT_BIAS = 1.0 / 32;
   /** The bits of 1.0 as a {@code double} */
   private static final long BITS_OF_DOUBLE_ONE = 0x3FF0_0000_0000_0000L;
@@ -99,9 +100,7 @@ final class Division {
       bLo = shiftedLeftLo(bLo, lz + 1); bHi = hi;
     }
 
-    if (aHi == bHi && aLo == bLo) {                 // Mantissas are equal, the mantissa of the quotient is 1
-      q.mantHi = q.mantLo = 0;
-    } else if (bHi == 0 && bLo == 0) {              // Divisor == 2^n, the mantissa remains unchanged
+    if (bHi == 0 && bLo == 0) {              // Divisor == 2^n, the mantissa remains unchanged
       q.mantHi = aHi; q.mantLo = aLo;
     } else {
       quotientExponent = divideMantissas(q, aHi, aLo, bHi, bLo, quotientExponent); // *** Proper division
@@ -120,16 +119,25 @@ final class Division {
   /**
    * Divides the normalized mantissa of the dividend, {@code A = 2^128 + aHi:aLo}, by that of the divisor,
    * {@code B = 2^128 + bHi:bLo}, and puts the fractional part of the quotient into the mantissa of {@code q}.
-   * If {@code A < B}, the dividend is doubled and the exponent is decremented, so that {@code 1 <= A / B < 2}.
-   * <br>Computes {@code T = floor(A * 2^129 / B)}, i.e. the 129 bits of the quotient and one more bit for the rounding,
-   * as three 43-bit digits, like in long division. Each digit is estimated by multiplying the higher bits
-   * of the remainder by the reciprocal of the divisor, computed once as a {@code double}. The error of the estimate
-   * is less than 0.01, and the estimate is decreased by {@link #DIGIT_BIAS} and truncated, so that the digit
+   * <br>Computes {@code T = floor(A * 2^132 / B)}, which has 132 or 133 bits, i.e. the 129 bits of the quotient
+   * and a few more bits, the highest of which is used for the rounding. {@code T} is computed as three 44-bit digits,
+   * like in long division: {@code d = floor(R * 2^44 / B); R = R * 2^44 - d * B}, where the remainder {@code R}
+   * is initially {@code A}.
+   * <br>{@code R} and {@code B} are kept multiplied by {@code 2^61}, so that the highest words {@code r2, b2} of their
+   * 192-bit values contain their 62 highest bits. Each digit is estimated from the highest word alone, by multiplying it by the
+   * reciprocal of the divisor, computed once as a {@code double}. The estimation doesn't wait for the borrow from the lower words
+   * (it uses {@code high}, which may exceed {@code r2} by at most 2, this changes the estimate by less than 2^-15),
+   * so the borrow is computed in parallel with it. This matters because each digit depends on the previous one.
+   * <br>The relative error of the estimate is less than {@code 2.5 * 2^-52}, the digit is less than {@code 2^45},
+   * so the absolute error is less than 0.02. The estimate is decreased by {@link #DIGIT_BIAS} and truncated, so that the digit
    * is never greater than the exact one and is less than it at most by 1; the remainder then stays
-   * within {@code [0, 1.05 * B)}. At last, if the remainder is not less than {@code B}, {@code T} is incremented,
+   * within {@code [0, 1.06 * B)}. The next digit may thus slightly exceed {@code 2^44}, the carry gets propagated
+   * when the digits are put together. At last, if the remainder is not less than {@code B}, {@code T} is incremented,
    * which makes it exact.
-   * <br>The quotient is rounded half-up (by the lowest bit of {@code T}) only if it is normal ({@code quotientExponent > 0});
-   * a subnormal quotient gets rounded by {@code makeSubnormal()} at the position of its lowest bit.
+   * <br>The carries, the borrows and the normalization are computed without branching, since they are unpredictable,
+   * see {@link UnsignedOps#branchlessCarry}.
+   * <br>The quotient is rounded half-up (by the highest bit that doesn't fit in the mantissa) only if it is normal
+   * ({@code quotientExponent > 0}); a subnormal quotient gets rounded by {@code makeSubnormal()} at the position of its lowest bit.
    * @param q the instance that receives the mantissa of the quotient
    * @param aHi the higher 64 bits of the fractional part of the dividend
    * @param aLo the lower 64 bits of the fractional part of the dividend
@@ -139,76 +147,60 @@ final class Division {
    * @return the exponent of the quotient, perhaps adjusted
    */
   private static long divideMantissas(Quadruple q, long aHi, long aLo, long bHi, long bLo, long quotientExponent) {
-    long r2 = 1, r1 = aHi, r0 = aLo;            // The remainder R = r2:r1:r0, initially A
-    if (Long.compareUnsigned(aHi, bHi) < 0 || aHi == bHi && Long.compareUnsigned(aLo, bLo) < 0) {
-      r2 = 2 + (aHi >>> 63); r1 = aHi << 1 | aLo >>> 63; r0 = aLo << 1;   // A < B, double it
-      quotientExponent--;
-    }
-    // The reciprocal of B / 2^128, from its 53 highest bits, multiplied by 2^-18 (see digit())
-    final double reciprocal = 0x1p-18 / Double.longBitsToDouble(BITS_OF_DOUBLE_ONE | bHi >>> 12);
+    // 2^44 / (B * 2^61 / 2^128), from the 53 highest bits of B. The estimate of the digit is r2 * reciprocal
+    final double reciprocal = 0x1p-17 / Double.longBitsToDouble(BITS_OF_DOUBLE_ONE | bHi >>> 12);
 
-    // Three steps of R = R * 2^43 - d * B, d = floor(R * 2^43 / B)
-    final long d1 = digit(r2, r1, reciprocal);
-    long t = r0 << DIGIT_BITS;
-    r2 = r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS; r1 = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; r0 = t;
-    long p0 = d1 * bLo, p1 = multiplyHighByDigit(d1, bLo), s = d1 * bHi;    // P = d * B
-    t = p1 + s;
-    long p2 = multiplyHighByDigit(d1, bHi) + d1 + carry(p1, s, t); p1 = t;
-    t = r0 - p0; long borrow = borrow(r0, p0, t); r0 = t;                  // R = R - P
-    s = r1 - p1; t = s - borrow; borrow = borrow(r1, p1, s) + borrow(s, borrow, t); r1 = t;
-    r2 = r2 - p2 - borrow;
+    // B * 2^61 = b2:b1:(b0 << 61), R = A * 2^61 = r2:r1:r0; only the 3 highest bits of r0 may be non-zero
+    final long b2 = 1L << 61 | bHi >>> 3, b1 = bHi << 61 | bLo >>> 3, b0 = bLo & 7;
+    long r2 = 1L << 61 | aHi >>> 3, r1 = aHi << 61 | aLo >>> 3, r0 = aLo << 61;
+    long high = r2;                             // r2 without the borrow from the lower words
+    long x, y, p, t;
 
-    final long d2 = digit(r2, r1, reciprocal);
-    t = r0 << DIGIT_BITS;
-    r2 = r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS; r1 = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; r0 = t;
-    p0 = d2 * bLo; p1 = multiplyHighByDigit(d2, bLo); s = d2 * bHi;
-    t = p1 + s;
-    p2 = multiplyHighByDigit(d2, bHi) + d2 + carry(p1, s, t); p1 = t;
-    t = r0 - p0; borrow = borrow(r0, p0, t); r0 = t;
-    s = r1 - p1; t = s - borrow; borrow = borrow(r1, p1, s) + borrow(s, borrow, t); r1 = t;
-    r2 = r2 - p2 - borrow;
+    // Three steps of R = R * 2^44 - d * B, d = floor(R * 2^44 / B).
+    // t is the product of d and the three lowest bits of B, (t + 7) / 8 is its part subtracted from r1, with the borrow from r0
+    final long d1 = (long)(high * reciprocal - DIGIT_BIAS);
+    x = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; p = d1 * b1; t = d1 * b0; y = x - p;
+    high = (r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS) - d1 * b2 - multiplyHighByDigit(d1, b1);
+    r0 = -t << 61; r1 = y - (t + 7 >>> 3);
+    r2 = high - branchlessBorrow(x, p, y) - branchlessBorrowOfSmall(y, r1);
 
-    final long d3 = digit(r2, r1, reciprocal);
-    t = r0 << DIGIT_BITS;
-    r2 = r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS; r1 = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; r0 = t;
-    p0 = d3 * bLo; p1 = multiplyHighByDigit(d3, bLo); s = d3 * bHi;
-    t = p1 + s;
-    p2 = multiplyHighByDigit(d3, bHi) + d3 + carry(p1, s, t); p1 = t;
-    t = r0 - p0; borrow = borrow(r0, p0, t); r0 = t;
-    s = r1 - p1; t = s - borrow; borrow = borrow(r1, p1, s) + borrow(s, borrow, t); r1 = t;
-    r2 = r2 - p2 - borrow;
+    // The second digit
+    final long d2 = (long)(high * reciprocal - DIGIT_BIAS);
+    x = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; p = d2 * b1; t = d2 * b0; y = x - p;
+    high = (r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS) - d2 * b2 - multiplyHighByDigit(d2, b1);
+    r0 = -t << 61; r1 = y - (t + 7 >>> 3);
+    r2 = high - branchlessBorrow(x, p, y) - branchlessBorrowOfSmall(y, r1);
 
-    // T = d1 * 2^86 + d2 * 2^43 + d3 = t2:t1:t0
-    long t0 = d2 << DIGIT_BITS, t1 = d1 << 2 * DIGIT_BITS - 64, t2 = d1 >>> 128 - 2 * DIGIT_BITS;
-    s = d2 >>> 64 - DIGIT_BITS;
-    t = t1 + s; t2 += carry(t1, s, t); t1 = t;
-    t = t0 + d3; long c = carry(t0, d3, t); t0 = t;
-    t = t1 + c; t2 += carry(t1, c, t); t1 = t;
+    // The third digit
+    final long d3 = (long)(high * reciprocal - DIGIT_BIAS);
+    x = r1 << DIGIT_BITS | r0 >>> 64 - DIGIT_BITS; p = d3 * b1; t = d3 * b0; y = x - p;
+    high = (r2 << DIGIT_BITS | r1 >>> 64 - DIGIT_BITS) - d3 * b2 - multiplyHighByDigit(d3, b1);
+    r0 = -t << 61; r1 = y - (t + 7 >>> 3);
+    r2 = high - branchlessBorrow(x, p, y) - branchlessBorrowOfSmall(y, r1);
 
-    if (r2 > 1 || r2 == 1 && (Long.compareUnsigned(r1, bHi) > 0 || r1 == bHi && Long.compareUnsigned(r0, bLo) >= 0))
-      if (++t0 == 0 && ++t1 == 0) t2++;         // R >= B, T is less than the exact value by 1
+    // T = d1 * 2^88 + d2 * 2^44 + d3 = t2:t1:t0
+    x = d2 << DIGIT_BITS;
+    long t0 = x + d3;
+    final long carry = branchlessCarryOfSmall(x, t0);
+    x = d1 << 2 * DIGIT_BITS - 64;
+    long t1 = x + (d2 >>> 64 - DIGIT_BITS) + carry;       // The sum of the last two is less than 2^26
+    long t2 = (d1 >>> 128 - 2 * DIGIT_BITS) + branchlessCarryOfSmall(x, t1);
 
-    long mantLo = t0 >>> 1 | t1 << 63, mantHi = t1 >>> 1 | t2 << 63; // T >>> 1, the implied unity (bit 129 of T) dropped
-    if (quotientExponent > 0 && (t0 & 1) != 0   // Not rounding for subnormals, since the rounding will be done by makeSubnormal()
-        && ++mantLo == 0 && ++mantHi == 0)
+    if (r2 >= b2 && (r2 > b2 || Long.compareUnsigned(r1, b1) > 0 || r1 == b1 && Long.compareUnsigned(r0, b0 << 61) >= 0))
+      if (++t0 == 0 && ++t1 == 0) t2++;         // R >= B, T is less than the exact value by 1. The probability is about 1/32
+
+    final int integerPart = (int)(t2 >>> 4);    // T / 2^132: 1 if A >= B, otherwise 0, then the quotient has to be doubled
+    quotientExponent += integerPart - 1;
+    final int shift = 3 + integerPart;          // The distance between the LSBs of T and of the mantissa
+    final long roundingBit = quotientExponent > 0? t0 >>> shift - 1 & 1 : 0; // Not rounding subnormals, makeSubnormal() will do it
+    long mantHi = t1 >>> shift | t2 << 64 - shift; // the highest bit of T gets dropped, it's the implied unity
+    final long mantLo = (t0 >>> shift | t1 << 64 - shift) + roundingBit;
+    if (mantLo == 0 && roundingBit != 0 && ++mantHi == 0)
       quotientExponent++;                       // The mantissa has overflowed and became 2.0
     q.mantHi = mantHi;
     q.mantLo = mantLo;
     return quotientExponent;
   } // private static long divideMantissas(Quadruple q, long aHi, long aLo, long bHi, long bLo, long quotientExponent) {
-
-  /**
-   * Estimates the next digit of the quotient, {@code floor(R * 2^43 / B)},
-   * where {@code R < 2^130} is the remainder; the result is never greater than the exact value and less than it at most by 1
-   * @param r2 the highest word of the remainder (bits 128..191)
-   * @param r1 the middle word of the remainder (bits 64..127)
-   * @param reciprocal {@code 2^110 / B}
-   * @return the estimate of the digit
-   */
-  private static long digit(long r2, long r1, double reciprocal) {
-    final long highBits = r2 << 61 | r1 >>> 3;  // bits 67..130 of the remainder
-    return (long)(highBits * reciprocal - DIGIT_BIAS); // highBits * 2^67 * 2^43 / 2^128 / (B / 2^128)
-  } // private static long digit(long r2, long r1, double reciprocal) {
 
   /**
    * Returns the higher 64 bits of the unsigned 128-bit product of a digit of the quotient and an unsigned 64-bit value.
