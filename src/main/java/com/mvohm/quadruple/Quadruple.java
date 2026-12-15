@@ -235,6 +235,14 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   }
 
   /**
+   * Creates a new {@code Quadruple} instance with the value of the given {@link QuadValue}, copied exactly.
+   * @param value the {@code QuadValue} value to be assigned to the new instance.
+   */
+  public Quadruple(QuadValue value) {
+    this(value.isNegative(), value.exponent(), value.mantHi(), value.mantLo());
+  }
+
+  /**
    *  Creates a new {@code Quadruple} instance with the given {@code double} value.<br>
    * First creates an empty (zero) instance, then assigns the given
    * value to the new instance, using {@link #assign(double)}.
@@ -419,6 +427,15 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     mantLo = qValue.mantLo;
     return this;
   } // public Quadruple assign(Quadruple qValue) {
+
+  /**
+   * Assigns the value of the given {@link QuadValue} to the instance.
+   * @param value  a {@code QuadValue} instance whose value is to assign
+   * @return this instance with the newly assigned value
+   */
+  public Quadruple assign(QuadValue value) {
+    return assign(value.isNegative(), value.exponent(), value.mantHi(), value.mantLo());
+  } // public Quadruple assign(QuadValue value) {
 
   /**
    * Converts the given value to quadruple and assigns it to the instance.<br>
@@ -1241,6 +1258,18 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   } // public Quadruple add(Quadruple summand) {
 
   /**
+   * Adds the value of the given {@link QuadValue} summand to the value of this Quadruple.
+   * The exact result is rounded to the nearest {@code Quadruple} value, ties away from zero
+   * (see <a href="#accuracy">Accuracy</a>).
+   * @param summand the value to add
+   * @return the reference to this object, which holds a new value that equals
+   * the sum of its previous value and the value of the summand
+   */
+  public Quadruple add(QuadValue summand) {
+    return add(new Quadruple(summand));
+  } // public Quadruple add(QuadValue summand) {
+
+  /**
    * Adds the value of the given {@code long} summand to the value of this Quadruple.
    * The value of the {@code long} operand is preliminarily converted to a {@code Quadruple} value.
    * The instance acquires the new value that equals the sum of the previous value and the value of the summand.
@@ -1324,6 +1353,18 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   public Quadruple subtract(Quadruple subtrahend) {
     return AddSub.subtract(this, subtrahend);
   } // public Quadruple subtract(Quadruple subtrahend) {
+
+  /**
+   * Subtracts the value of the given {@link QuadValue} subtrahend from the value of this Quadruple.
+   * The exact result is rounded to the nearest {@code Quadruple} value, ties away from zero
+   * (see <a href="#accuracy">Accuracy</a>).
+   * @param subtrahend the value to be subtracted from the current value of this Quadruple
+   * @return the reference to this object, which holds a new value that equals
+   * the difference between its previous value and the value of the subtrahend
+   */
+  public Quadruple subtract(QuadValue subtrahend) {
+    return subtract(new Quadruple(subtrahend));
+  } // public Quadruple subtract(QuadValue subtrahend) {
 
   /**
    * Subtracts the value of the given {@code long} subtrahend from the value of this Quadruple.
@@ -1416,6 +1457,18 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   } // public Quadruple multiply(Quadruple factor) {
 
   /**
+   * Multiplies the value of this Quadruple by the value of the given {@link QuadValue} factor.
+   * The exact result is rounded to the nearest {@code Quadruple} value, ties away from zero
+   * (see <a href="#accuracy">Accuracy</a>).
+   * @param factor the value to multiply the current value of this Quadruple by
+   * @return the reference to this object, which holds a new value that equals
+   * the product of its previous value and the value of the factor
+   */
+  public Quadruple multiply(QuadValue factor) {
+    return multiply(new Quadruple(factor));
+  } // public Quadruple multiply(QuadValue factor) {
+
+  /**
    * Multiplies the value of this Quadruple by the value of the given {@code long} factor.
    * The value of the {@code long} factor is preliminarily converted to a {@code Quadruple} value.
    * The instance acquires a new value that equals the product of the previous value and the value of the factor.
@@ -1502,6 +1555,18 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
   public Quadruple divide(Quadruple divisor) {
     return Division.divide(this, divisor);
   } // public Quadruple divide(Quadruple divisor) {
+
+  /**
+   * Divides the value of this Quadruple by the value of the given {@link QuadValue} divisor.
+   * The exact result is rounded to the nearest {@code Quadruple} value, ties away from zero
+   * (see <a href="#accuracy">Accuracy</a>).
+   * @param divisor the divisor to divide the current value of this Quadruple by
+   * @return the reference to this object, which holds a new value that equals
+   * the quotient of the previous value of this Quadruple divided by the given divisor
+   */
+  public Quadruple divide(QuadValue divisor) {
+    return divide(new Quadruple(divisor));
+  } // public Quadruple divide(QuadValue divisor) {
 
   /**
    * Divides the value of this Quadruple by the value of the given {@code long} divisor.
