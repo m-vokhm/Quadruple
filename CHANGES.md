@@ -3,6 +3,27 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.3.1 (2026-12)
+
+Faster arithmetic on data that don't repeat; no changes in the API, the results are the same bit for bit.
+
+In the previous versions the arithmetic contained conditional jumps that depend on the operands.
+The benchmarks processed the same 4096 pairs of operands over and over, so the branch predictor of the processor
+memorized them all, and the jumps seemed to cost nothing. On new data, as in most of real calculations,
+the operations were 1.4 - 2.7 times slower than the benchmarks showed. Now there are almost no such jumps.
+
+- On new data, addition and subtraction take about 30% less time, division 45% less, the square root more than 60% less.
+  Solving a system of linear equations with a matrix of 400 x 400 takes about 45% less time.
+- The speed of multiplication no longer depends on what the program did before: after any use of division,
+  the square root, `toString()` or parsing it used to become about 1.5 times slower (29 ns instead of 18.5 in our measurements),
+  since the JIT compiler compiled a method shared by all of them in a less suitable way. Without that, multiplication
+  is only slightly faster than it was.
+- If the same few thousands of operands are processed repeatedly, addition, subtraction and multiplication
+  are now slower than in 1.3.0: about 9.5 ns instead of 6.5 for the first two, 16 instead of 12 for multiplication.
+  Addition and subtraction of subnormal values and of values with very different exponents
+  take 10 - 13 ns instead of 3 - 4 in this case.
+- The other operations (conversions, parsing, `toString()`) are the same.
+
 ## 1.3.0 (2026-12)
 
 Strings: more forms are accepted, and the output of `toHexString()` can be read back. All the known issues

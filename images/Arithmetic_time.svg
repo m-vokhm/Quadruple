@@ -9,7 +9,7 @@
   .s0 { fill: var(--s0) } .s1 { fill: var(--s1) } .s2 { fill: var(--s2) }
 </style>
 <rect width="860" height="478" rx="6" style="fill:var(--bg)"/>
-<text class="t" x="20" y="32">Time per operation, ns</text><text class="m" x="20" y="54">Less is better. Arrays of 4,096 operands</text>
+<text class="t" x="20" y="32">Time per operation, ns</text><text class="m" x="20" y="54">Less is better. The operands are new in each operation</text>
 <rect class="s0" x="20" y="75" width="12" height="12" rx="2"/><text x="38" y="86">Quadruple, instance methods</text>
 <rect class="s1" x="250" y="75" width="12" height="12" rx="2"/><text x="268" y="86">Quadruple, static methods</text>
 <rect class="s2" x="465" y="75" width="12" height="12" rx="2"/><text x="483" y="86">BigDecimal (38 digits)</text>
@@ -19,19 +19,19 @@
 <line class="g" x1="625.0" x2="625.0" y1="112" y2="440"/><text class="m" x="625.0" y="460" text-anchor="middle">150</text>
 <line class="g" x1="790.0" x2="790.0" y1="112" y2="440"/><text class="m" x="790.0" y="460" text-anchor="middle">200</text>
 <text x="118" y="158.0" text-anchor="end">Addition</text>
-<path class="s0" d="M130 124.0h17.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-17.8z"/><text x="157.8" y="138.0">6.61</text>
-<path class="s1" d="M130 144.0h21.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-21.3z"/><text x="161.3" y="158.0">7.67</text>
-<path class="s2" d="M130 164.0h616.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-616.4z"/><text x="756.4" y="178.0">188</text>
+<path class="s0" d="M130 124.0h36.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-36.9z"/><text x="176.9" y="138.0">12.4</text>
+<path class="s1" d="M130 144.0h36.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-36.3z"/><text x="176.3" y="158.0">12.2</text>
+<path class="s2" d="M130 164.0h580.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-580.1z"/><text x="720.1" y="178.0">177</text>
 <text x="118" y="240.0" text-anchor="end">Subtraction</text>
-<path class="s0" d="M130 206.0h17.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-17.3z"/><text x="157.3" y="220.0">6.45</text>
-<path class="s1" d="M130 226.0h21.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-21.7z"/><text x="161.7" y="240.0">7.80</text>
-<path class="s2" d="M130 246.0h629.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-629.6z"/><text x="769.6" y="260.0">192</text>
+<path class="s0" d="M130 206.0h37.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-37.9z"/><text x="177.9" y="220.0">12.7</text>
+<path class="s1" d="M130 226.0h36.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-36.3z"/><text x="176.3" y="240.0">12.2</text>
+<path class="s2" d="M130 246.0h606.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-606.5z"/><text x="746.5" y="260.0">185</text>
 <text x="118" y="322.0" text-anchor="end">Multiplication</text>
-<path class="s0" d="M130 288.0h36.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-36.6z"/><text x="176.6" y="302.0">12.3</text>
-<path class="s1" d="M130 308.0h37.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-37.9z"/><text x="177.9" y="322.0">12.7</text>
-<path class="s2" d="M130 328.0h619.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-619.7z"/><text x="759.7" y="342.0">189</text>
+<path class="s0" d="M130 288.0h50.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-50.4z"/><text x="190.4" y="302.0">16.5</text>
+<path class="s1" d="M130 308.0h48.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-48.1z"/><text x="188.1" y="322.0">15.8</text>
+<path class="s2" d="M130 328.0h599.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-599.9z"/><text x="739.9" y="342.0">183</text>
 <text x="118" y="404.0" text-anchor="end">Division</text>
-<path class="s0" d="M130 370.0h85.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-85.1z"/><text x="225.1" y="384.0">27.0</text>
-<path class="s1" d="M130 390.0h86.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-86.4z"/><text x="226.4" y="404.0">27.4</text>
-<path class="s2" d="M130 410.0h606.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-606.5z"/><text x="746.5" y="424.0">185</text>
+<path class="s0" d="M130 370.0h79.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-79.5z"/><text x="219.5" y="384.0">25.3</text>
+<path class="s1" d="M130 390.0h80.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-80.2z"/><text x="220.2" y="404.0">25.5</text>
+<path class="s2" d="M130 410.0h603.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-603.2z"/><text x="743.2" y="424.0">184</text>
 </svg>

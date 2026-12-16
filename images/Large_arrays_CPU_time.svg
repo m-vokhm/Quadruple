@@ -14,28 +14,27 @@
 <rect class="s1" x="250" y="75" width="12" height="12" rx="2"/><text x="268" y="86">Quadruple, static methods</text>
 <rect class="s2" x="465" y="75" width="12" height="12" rx="2"/><text x="483" y="86">BigDecimal (38 digits)</text>
 <line class="g" x1="130.0" x2="130.0" y1="112" y2="440"/><text class="m" x="130.0" y="460" text-anchor="middle">0</text>
-<line class="g" x1="212.5" x2="212.5" y1="112" y2="440"/><text class="m" x="212.5" y="460" text-anchor="middle">100</text>
-<line class="g" x1="295.0" x2="295.0" y1="112" y2="440"/><text class="m" x="295.0" y="460" text-anchor="middle">200</text>
-<line class="g" x1="377.5" x2="377.5" y1="112" y2="440"/><text class="m" x="377.5" y="460" text-anchor="middle">300</text>
-<line class="g" x1="460.0" x2="460.0" y1="112" y2="440"/><text class="m" x="460.0" y="460" text-anchor="middle">400</text>
-<line class="g" x1="542.5" x2="542.5" y1="112" y2="440"/><text class="m" x="542.5" y="460" text-anchor="middle">500</text>
-<line class="g" x1="625.0" x2="625.0" y1="112" y2="440"/><text class="m" x="625.0" y="460" text-anchor="middle">600</text>
-<line class="g" x1="707.5" x2="707.5" y1="112" y2="440"/><text class="m" x="707.5" y="460" text-anchor="middle">700</text>
-<line class="g" x1="790.0" x2="790.0" y1="112" y2="440"/><text class="m" x="790.0" y="460" text-anchor="middle">800</text>
+<line class="g" x1="224.3" x2="224.3" y1="112" y2="440"/><text class="m" x="224.3" y="460" text-anchor="middle">100</text>
+<line class="g" x1="318.6" x2="318.6" y1="112" y2="440"/><text class="m" x="318.6" y="460" text-anchor="middle">200</text>
+<line class="g" x1="412.9" x2="412.9" y1="112" y2="440"/><text class="m" x="412.9" y="460" text-anchor="middle">300</text>
+<line class="g" x1="507.1" x2="507.1" y1="112" y2="440"/><text class="m" x="507.1" y="460" text-anchor="middle">400</text>
+<line class="g" x1="601.4" x2="601.4" y1="112" y2="440"/><text class="m" x="601.4" y="460" text-anchor="middle">500</text>
+<line class="g" x1="695.7" x2="695.7" y1="112" y2="440"/><text class="m" x="695.7" y="460" text-anchor="middle">600</text>
+<line class="g" x1="790.0" x2="790.0" y1="112" y2="440"/><text class="m" x="790.0" y="460" text-anchor="middle">700</text>
 <text x="118" y="158.0" text-anchor="end">Addition</text>
-<path class="s0" d="M130 124.0h10.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-10.8z"/><text x="150.8" y="138.0">18.0</text>
-<path class="s1" d="M130 144.0h18.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-18.7z"/><text x="158.7" y="158.0">27.5</text>
-<path class="s2" d="M130 164.0h513.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-513.3z"/><text x="653.3" y="178.0">627</text>
+<path class="s0" d="M130 124.0h8.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-8.8z"/><text x="148.8" y="138.0">13.6</text>
+<path class="s1" d="M130 144.0h14.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-14.1z"/><text x="154.1" y="158.0">19.2</text>
+<path class="s2" d="M130 164.0h562.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-562.7z"/><text x="702.7" y="178.0">601</text>
 <text x="118" y="240.0" text-anchor="end">Subtraction</text>
-<path class="s0" d="M130 206.0h11.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-11.0z"/><text x="151.0" y="220.0">18.2</text>
-<path class="s1" d="M130 226.0h18.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-18.3z"/><text x="158.3" y="240.0">27.0</text>
-<path class="s2" d="M130 246.0h549.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-549.6z"/><text x="689.6" y="260.0">671</text>
+<path class="s0" d="M130 206.0h8.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-8.7z"/><text x="148.7" y="220.0">13.5</text>
+<path class="s1" d="M130 226.0h14.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-14.1z"/><text x="154.1" y="240.0">19.2</text>
+<path class="s2" d="M130 246.0h555.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-555.1z"/><text x="695.1" y="260.0">593</text>
 <text x="118" y="322.0" text-anchor="end">Multiplication</text>
-<path class="s0" d="M130 288.0h11.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-11.7z"/><text x="151.7" y="302.0">19.0</text>
-<path class="s1" d="M130 308.0h17.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-17.9z"/><text x="157.9" y="322.0">26.6</text>
-<path class="s2" d="M130 328.0h530.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-530.6z"/><text x="670.6" y="342.0">648</text>
+<path class="s0" d="M130 288.0h12.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-12.1z"/><text x="152.1" y="302.0">17.1</text>
+<path class="s1" d="M130 308.0h17.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-17.2z"/><text x="157.2" y="322.0">22.5</text>
+<path class="s2" d="M130 328.0h545.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-545.7z"/><text x="685.7" y="342.0">583</text>
 <text x="118" y="404.0" text-anchor="end">Division</text>
-<path class="s0" d="M130 370.0h35.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-35.7z"/><text x="175.7" y="384.0">48.1</text>
-<path class="s1" d="M130 390.0h48.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-48.6z"/><text x="188.6" y="404.0">63.7</text>
-<path class="s2" d="M130 410.0h604.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-604.9z"/><text x="744.9" y="424.0">738</text>
+<path class="s0" d="M130 370.0h20.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-20.1z"/><text x="160.1" y="384.0">25.6</text>
+<path class="s1" d="M130 390.0h28.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-28.1z"/><text x="168.1" y="404.0">34.0</text>
+<path class="s2" d="M130 410.0h552.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-552.3z"/><text x="692.3" y="424.0">590</text>
 </svg>
