@@ -1,10 +1,14 @@
 # Quadruple
 ## A 128-bit floating-point arithmetic for Java
 
-**Quadruple** is a Java class for quadruple-precision floating-point arithmetic
-(actually, a little more precise than the standard IEEE-754 quadruple).
+**Quadruple** is a Java library for quadruple-precision floating-point arithmetic
+(actually, a little more precise than the standard IEEE-754 quadruple). It consists of two classes:
 
-An instance of the class has a value that is internally represented as a sign,
+- `Quadruple`, whose instances are mutable, which allows to perform long calculations without creating new objects;
+- `QuadValue`, its immutable counterpart, with the same range, precision and results
+  (see [Quadruple and QuadValue](#quadruple-and-quadvalue)).
+
+An instance of either of them has a value that is internally represented as a sign,
 128 bits of the fractional part of the mantissa, and 32 bits of the exponent.
 Values range from approximately `6.673e-646457032` to `1.761e+646456993`
 and include `NaN`, `-Infinity`, and `Infinity`.
@@ -25,7 +29,7 @@ The accuracy of all operations and conversions is described in the section
 [Accuracy](https://m-vokhm.github.io/Quadruple/src/main/javadoc/com/mvohm/quadruple/Quadruple.html#accuracy)
 of the class documentation.
 
-***Instances are mutable***, instance operations change the values, for example, `q1.add(q2)`
+***Instances of `Quadruple` are mutable***, instance operations change the values, for example, `q1.add(q2)`
 replaces the old value of `q1` with the sum of the old value of `q1` and the value of `q2`.
 Static methods that take two instances and create a new instance with
 the value of the operation result, such as `q3 = Quadruple.add(q1, q2)`,
@@ -37,18 +41,39 @@ either as a value of another numeric type, or as a `String` representing a decim
 in standard notation. Strings may also contain hexadecimal floating-point literals, such as "0x1.8p1",
 the output of `toHexString()`, and designations of special values, such as "Quadruple.NaN" or "-MAX_VALUE".
 
-***The class is conditionally thread-safe.***
+***`Quadruple` is conditionally thread-safe.***
 While instances are mutable, concurrent use of the same instance is unsafe when performing
 operations that modify its internal state. Read-only operations
 (such as toString() or bigDecimalValue()) can be safely called from multiple threads,
 provided no thread is modifying the instance at the same time.
-Using different instances in different threads is always safe.
+Using different instances in different threads is always safe. Instances of `QuadValue` are immutable
+and can be used by any number of threads without any restrictions.
 
 For more details, see the
-[Quadruple class documentation](https://m-vokhm.github.io/Quadruple/src/main/javadoc/index.html)
+[documentation](https://m-vokhm.github.io/Quadruple/src/main/javadoc/index.html) of the classes.
+
+#### Quadruple and QuadValue
+Use `QuadValue` where the value itself matters: for constants, fields of objects, keys of maps, elements of collections,
+data shared between threads. No one can change it, so it never needs to be copied. Its operations are similar to those
+of `BigDecimal`, each of them returns a new value:
+
+       QuadValue radius = new QuadValue(5.5);
+       QuadValue area = radius.multiply(radius).multiply(QuadValue.PI); // radius remains the same
+
+Use `Quadruple` for long calculations, such as sums and products in loops, where the instance methods
+don't allocate memory. The classes can be used together, the arithmetic methods of both accept arguments of both types
+(as well as `long` and `double`), and the result has the type of the first operand:
+
+       Quadruple sum = new Quadruple();            // 0
+       for (QuadValue x : values)
+         sum.add(x);                               // changes sum, creates no objects
+       QuadValue result = new QuadValue(sum);
+
+The conversions between them are exact. The method `equals()` never considers instances of different classes equal,
+like `Integer` and `Long`; to compare their values, use `compareTo()`.
 
 #### Getting Quadruple
-The library has no dependencies; its whole API is the class `Quadruple`
+The library has no dependencies; its whole API is the classes `Quadruple` and `QuadValue`
 (package `com.mvohm.quadruple`). It requires Java 17 or later.
 The jar files (the library, its sources and its documentation) of each version
 can be downloaded from the [Releases](https://github.com/m-vokhm/Quadruple/releases) page.
@@ -65,7 +90,8 @@ more accurately than the standard `double` allows, and at the same time
 to do them faster than the standard `BigDecimal` can do. This ability may be important
 for some resource-intensive scientific computing and simulations.
 
-The results below were obtained with version 1.3.1 on an AMD Ryzen 7 170 with OpenJDK 21.0.13,
+The results below were obtained on an AMD Ryzen 7 170 with OpenJDK 21.0.13 (the arithmetic operations in the first table
+with version 1.4.0, the rest with 1.3.1, where the code they measure is the same),
 using the [benchmarks project](https://github.com/m-vokhm/Quadruple_benchmarks), which describes
 the benchmarks and the data in detail. `BigDecimal` is limited to 38 decimal digits
 (`MathContext(38, HALF_EVEN)`, both the operands and the results) to make the precision comparable.
@@ -73,18 +99,19 @@ The operands are random values with full 128-bit mantissas and close exponents. 
 they are new each time, as in most of real calculations, so that the branch predictor of the processor can't memorize them.
 
 The times are in nanoseconds per operation. The instance methods of `Quadruple` (`a.add(b)`) change the value
-of an existing instance, the static ones (`Quadruple.add(a, b)`) create a new instance with the result.
+of an existing instance, the static ones (`Quadruple.add(a, b)`) and the methods of `QuadValue` create a new instance
+with the result.
 The last column shows how many times the instance methods are faster than `BigDecimal`.
 
-| Operation          | Quadruple, instance | Quadruple, static | BigDecimal | Ratio |
-|--------------------|--------------------:|------------------:|-----------:|------:|
-| Addition           |                12.4 |              12.2 |        177 |    14 |
-| Subtraction        |                12.7 |              12.2 |        185 |    15 |
-| Multiplication     |                16.5 |              15.8 |        183 |    11 |
-| Division           |                25.3 |              25.5 |        184 |   7.2 |
-| Square root        |                17.1 |              17.1 |       2215 |   130 |
-| Parsing, 40 digits |                 179 |                 — |        250 |   1.4 |
-| `toString()`       |                 153 |                 — |        405 |   2.6 |
+| Operation          | Quadruple, instance | Quadruple, static | QuadValue | BigDecimal | Ratio |
+|--------------------|--------------------:|------------------:|----------:|-----------:|------:|
+| Addition           |                12.4 |              12.2 |      12.9 |        180 |    15 |
+| Subtraction        |                12.5 |              12.3 |      13.1 |        182 |    15 |
+| Multiplication     |                16.4 |              15.7 |      16.2 |        179 |    11 |
+| Division           |                25.2 |              25.5 |      26.5 |        180 |   7.2 |
+| Square root        |                16.9 |              16.8 |      19.8 |       2216 |   131 |
+| Parsing, 40 digits |                 179 |                 — |         — |        250 |   1.4 |
+| `toString()`       |                 153 |                 — |         — |        405 |   2.6 |
 
 ![Time per operation, ns: Quadruple versus BigDecimal](images/Arithmetic_time.svg)
 
@@ -104,7 +131,8 @@ on the garbage collector, which takes the time of other processor cores as well,
 so that the performance of other tasks running on the computer decreases.
 
 Unlike `BigDecimal`, the instance methods of `Quadruple` do not use heap memory in these operations,
-and the static ones allocate only the resulting instance (40 bytes). The mutable nature of `Quadruple`
+and the static ones allocate only the resulting instance (40 bytes). The operations of `QuadValue` allocate 40 bytes, too,
+except for the division and the square root, which allocate 80. The mutable nature of `Quadruple`
 in many cases allows most or even all of the computations to be performed without creating new object instances,
 which gives additional benefits on large amounts of data.
 

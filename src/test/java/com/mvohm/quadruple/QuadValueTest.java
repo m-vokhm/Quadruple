@@ -171,6 +171,7 @@ public class QuadValueTest {
     final int expected = Integer.signum(a.compareTo(b));
     assertThat(Integer.signum(qa.compareTo(qb))).as("compareTo(QuadValue), " + context).isEqualTo(expected);
     assertThat(Integer.signum(qa.compareTo(b))).as("compareTo(Quadruple), " + context).isEqualTo(expected);
+    assertThat(Integer.signum(a.compareTo(qb))).as("Quadruple.compareTo(QuadValue), " + context).isEqualTo(expected);
     assertThat(qa.compareMagnitudeTo(qb)).as("compareMagnitudeTo(), " + context).isEqualTo(a.compareMagnitudeTo(b));
 
     assertThat(qa.equals(qb)).as("equals(), " + context).isEqualTo(a.equals(b));

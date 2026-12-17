@@ -1,1 +1,1 @@
-typeSearchIndex = [{"l":"All Classes and Interfaces","u":"allclasses-index.html"},{"p":"com.mvohm.quadruple","l":"Quadruple"}];updateSearchResults();
+typeSearchIndex = [{"l":"All Classes and Interfaces","u":"allclasses-index.html"},{"p":"com.mvohm.quadruple","l":"Quadruple"},{"p":"com.mvohm.quadruple","l":"QuadValue"}];updateSearchResults();

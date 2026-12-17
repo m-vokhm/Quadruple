@@ -3,6 +3,21 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.4.0 (2026-12)
+
+An immutable class, `QuadValue`; the existing methods of `Quadruple` and their speed are the same.
+
+- `QuadValue` is an immutable counterpart of `Quadruple`, with the same representation, range, precision and rounding.
+  It has arithmetic operations and the square root, comparisons, conversions from and to other types, and constants
+  (`ZERO`, `ONE`, `TWO`, `TEN`, `PI`, `MAX_VALUE`, `NaN` etc.). Each arithmetic operation returns a new value.
+  Instances can be freely shared between threads, used as constants and as keys of maps.
+- The arithmetic methods of `QuadValue` accept `QuadValue`, `Quadruple`, `long` and `double` arguments
+  and return a `QuadValue`.
+- `Quadruple` has got a constructor, `assign()`, `add()`, `subtract()`, `multiply()`, `divide()` and `compareTo()`
+  with `QuadValue` arguments. Like the other instance methods, the arithmetic ones change the instance they are called on.
+- `equals()` never considers a `Quadruple` and a `QuadValue` equal, like `Integer` and `Long`;
+  `compareTo()` of both classes compares the values.
+
 ## 1.3.1 (2026-12)
 
 Faster arithmetic on data that don't repeat; no changes in the API, the results are the same bit for bit.

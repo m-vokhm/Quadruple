@@ -55,6 +55,10 @@ import java.util.Random;
  * The static methods don't modify their arguments, so the same instances may be used as their arguments
  * by different threads simultaneously.
  * <p>
+ * The class {@link QuadValue} is an immutable counterpart of this one, with the same range, precision and results.
+ * Its instances can be freely shared, used as constants and as keys of maps. The instance methods implementing
+ * arithmetic operations, as well as {@code assign()}, {@code compareTo()} and the constructors, accept {@code QuadValue} arguments.
+ * <p>
  * An instance internally contains boolean flag for the value's sign,
  * 32-bit (an {@code int}) of binary exponent, and 128 bits (2 {@code longs}) of fractional part of the mantissa.
  * Like with usual floating-point formats (e.g. standard Java {@code double}), the most significant
@@ -1056,6 +1060,17 @@ public class Quadruple extends Number implements Comparable<Quadruple> {
     if (negative) result = -result;                     // both are negative, invert result
     return result;
   } // public int compareTo(Quadruple other) {
+
+  /**
+   * Compares the value of this instance with the value of the given {@link QuadValue},
+   * in the same order as {@link #compareTo(Quadruple)}.
+   * @param other the {@code QuadValue} to compare with
+   * @return a negative integer, zero, or a positive integer as the value of this instance is less than,
+   * equal to, or greater than the specified value.
+   */
+  public int compareTo(QuadValue other) {
+    return compareTo(new Quadruple(other));
+  } // public int compareTo(QuadValue other) {
 
   /**
    * Compares the value of this instance with the specified {@code long} value.
