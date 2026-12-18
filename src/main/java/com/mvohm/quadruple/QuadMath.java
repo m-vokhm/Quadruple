@@ -1,0 +1,434 @@
+/*
+
+ Copyright 2026 M.Vokhmentsev
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+
+*/
+
+package com.mvohm.quadruple;
+
+import static com.mvohm.quadruple.MantissaOps.makeSubnormal;
+import static com.mvohm.quadruple.MantissaOps.normalizeMantissa;
+import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
+import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
+import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
+
+/**
+ * Mathematical functions of {@link Quadruple} and {@link QuadValue} values, like those of {@link java.lang.Math}.
+ * <p>
+ * Each function is a static method that has a version for {@code Quadruple} and a version for {@code QuadValue}
+ * arguments; it returns a new instance of the same type as its (first) argument, and doesn't change its arguments:
+ * <pre>
+ *   Quadruple  y = QuadMath.floor(x);    // x is a Quadruple
+ *   QuadValue  w = QuadMath.floor(v);    // v is a QuadValue
+ * </pre>
+ * The special values ({@code NaN}, infinities, {@code -0}) are treated the same way as by the corresponding
+ * methods of {@code Math}, unless stated otherwise.
+ * <p>
+ * The functions that round values to integers, the functions that operate on the binary representation
+ * ({@link #ulp(Quadruple) ulp}, {@link #nextUp(Quadruple) nextUp}, {@link #scalb(Quadruple, int) scalb}, etc.)
+ * and the constants are exact or correctly rounded.
+ *
+ * @author M.Vokhmentsev
+ * @see Quadruple
+ * @see QuadValue
+ */
+public final class QuadMath {
+
+  private QuadMath() {}
+
+  /* ***********************************************************************************
+   ****** Constants ********************************************************************
+   *********************************************************************************** */
+
+  /** The value closest to <i>e</i>, the base of the natural logarithms (2.718281828459045235360287471352662497757) */
+  public static final QuadValue E    = new QuadValue(false, 0x8000_0000, 0x5bf0_a8b1_4576_9535L, 0x5fb8_ac40_4e7a_79e4L);
+
+  /** The value closest to <i>π</i> (3.141592653589793238462643383279502884197), the same as {@link QuadValue#PI} */
+  public static final QuadValue PI   = QuadValue.PI;
+
+  /** The value closest to the natural logarithm of 2 (0.6931471805599453094172321214581765680755) */
+  public static final QuadValue LN2  = new QuadValue(false, 0x7FFF_FFFE, 0x62e4_2fef_a39e_f357L, 0x93c7_6730_07e5_ed5fL);
+
+  /** The value closest to the natural logarithm of 10 (2.302585092994045684017991454684364207601) */
+  public static final QuadValue LN10 = new QuadValue(false, 0x8000_0000, 0x26bb_1bbb_5551_582dL, 0xd4ad_ac57_05a6_1452L);
+
+  /* ***********************************************************************************
+   ****** Rounding to integers *********************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the largest integer value that is less than or equal to the argument, like {@link Math#floor(double)}.
+   * If the argument is an integer, NaN, infinity or zero, the result is the same as the argument;
+   * {@code floor(-0.5)} is {@code -1}, {@code floor(0.5)} is {@code 0}.
+   * @param x the value to round
+   * @return a new instance with the largest integer value that is not greater than {@code x}
+   */
+  public static Quadruple floor(Quadruple x)    { return toInteger(new Quadruple(x), FLOOR); }
+
+  /**
+   * Returns the largest integer value that is less than or equal to the argument,
+   * see {@link #floor(Quadruple)}.
+   * @param x the value to round
+   * @return the largest integer value that is not greater than {@code x}
+   */
+  public static QuadValue floor(QuadValue x)    { return new QuadValue(toInteger(new Quadruple(x), FLOOR)); }
+
+  /**
+   * Returns the smallest integer value that is greater than or equal to the argument, like {@link Math#ceil(double)}.
+   * If the argument is an integer, NaN, infinity or zero, the result is the same as the argument;
+   * {@code ceil(-0.5)} is {@code -0}, {@code ceil(0.5)} is {@code 1}.
+   * @param x the value to round
+   * @return a new instance with the smallest integer value that is not less than {@code x}
+   */
+  public static Quadruple ceil(Quadruple x)     { return toInteger(new Quadruple(x), CEIL); }
+
+  /**
+   * Returns the smallest integer value that is greater than or equal to the argument,
+   * see {@link #ceil(Quadruple)}.
+   * @param x the value to round
+   * @return the smallest integer value that is not less than {@code x}
+   */
+  public static QuadValue ceil(QuadValue x)     { return new QuadValue(toInteger(new Quadruple(x), CEIL)); }
+
+  /**
+   * Returns the integer value that is closest to the argument, the even one if the argument is exactly
+   * halfway between two integers, like {@link Math#rint(double)}: {@code rint(2.5)} is {@code 2}, {@code rint(3.5)} is {@code 4}.
+   * If the argument is an integer, NaN, infinity or zero, the result is the same as the argument;
+   * the sign of a zero result is that of the argument ({@code rint(-0.5)} is {@code -0}).
+   * @param x the value to round
+   * @return a new instance with the integer value closest to {@code x}, ties to even
+   * @see #round(Quadruple)
+   */
+  public static Quadruple rint(Quadruple x)     { return toInteger(new Quadruple(x), RINT); }
+
+  /**
+   * Returns the integer value that is closest to the argument, ties to even, see {@link #rint(Quadruple)}.
+   * @param x the value to round
+   * @return the integer value closest to {@code x}, ties to even
+   */
+  public static QuadValue rint(QuadValue x)     { return new QuadValue(toInteger(new Quadruple(x), RINT)); }
+
+  /**
+   * Returns the integer value that is closest to the argument, the one farther from zero if the argument is exactly
+   * halfway between two integers: {@code round(2.5)} is {@code 3}, {@code round(-2.5)} is {@code -3}.
+   * This is the way the arithmetic operations of {@code Quadruple} round their results,
+   * and the same as {@link java.math.RoundingMode#HALF_UP}.
+   * <p>
+   * Unlike {@link Math#round(double)}, the method returns a value of the same type as its argument,
+   * and rounds the negative ties away from zero, not up ({@code Math.round(-2.5)} is {@code -2}).
+   * If the argument is an integer, NaN, infinity or zero, the result is the same as the argument;
+   * the sign of a zero result is that of the argument ({@code round(-0.4)} is {@code -0}).
+   * @param x the value to round
+   * @return a new instance with the integer value closest to {@code x}, ties away from zero
+   * @see #rint(Quadruple)
+   */
+  public static Quadruple round(Quadruple x)    { return toInteger(new Quadruple(x), ROUND); }
+
+  /**
+   * Returns the integer value that is closest to the argument, ties away from zero, see {@link #round(Quadruple)}.
+   * @param x the value to round
+   * @return the integer value closest to {@code x}, ties away from zero
+   */
+  public static QuadValue round(QuadValue x)    { return new QuadValue(toInteger(new Quadruple(x), ROUND)); }
+
+  /* ***********************************************************************************
+   ****** The binary representation ***************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the size of an ulp of the argument, i.e. the positive distance between it and the {@code Quadruple}
+   * value next larger in magnitude, like {@link Math#ulp(double)}. For a normal value with the binary exponent
+   * {@code e} it is {@code 2^(e - 128)}; for zero and subnormal values it is {@link Quadruple#minValue() MIN_VALUE}.
+   * The ulp of NaN is NaN, the ulp of an infinity is positive infinity.
+   * @param x the value whose ulp is to be returned
+   * @return a new instance with the size of an ulp of the argument
+   */
+  public static Quadruple ulp(Quadruple x)      { return ulp(new Quadruple(x), x); }
+
+  /**
+   * Returns the size of an ulp of the argument, see {@link #ulp(Quadruple)}.
+   * @param x the value whose ulp is to be returned
+   * @return the size of an ulp of the argument
+   */
+  public static QuadValue ulp(QuadValue x)      { final Quadruple q = new Quadruple(x); return new QuadValue(ulp(q, q)); }
+
+  /**
+   * Returns the value adjacent to the argument in the direction of positive infinity, like {@link Math#nextUp(double)}.
+   * For NaN and positive infinity, the result is the same as the argument; for zero of either sign,
+   * it's {@link Quadruple#minValue() MIN_VALUE}; for {@code -MIN_VALUE}, it's {@code -0}.
+   * @param x the starting value
+   * @return a new instance with the value adjacent to {@code x} in the direction of positive infinity
+   */
+  public static Quadruple nextUp(Quadruple x)   { return nextUpInPlace(new Quadruple(x)); }
+
+  /**
+   * Returns the value adjacent to the argument in the direction of positive infinity, see {@link #nextUp(Quadruple)}.
+   * @param x the starting value
+   * @return the value adjacent to {@code x} in the direction of positive infinity
+   */
+  public static QuadValue nextUp(QuadValue x)   { return new QuadValue(nextUpInPlace(new Quadruple(x))); }
+
+  /**
+   * Returns the value adjacent to the argument in the direction of negative infinity, like {@link Math#nextDown(double)}.
+   * For NaN and negative infinity, the result is the same as the argument; for zero of either sign,
+   * it's {@code -MIN_VALUE}; for {@code MIN_VALUE}, it's {@code +0}.
+   * @param x the starting value
+   * @return a new instance with the value adjacent to {@code x} in the direction of negative infinity
+   */
+  public static Quadruple nextDown(Quadruple x) { return nextDownInPlace(new Quadruple(x)); }
+
+  /**
+   * Returns the value adjacent to the argument in the direction of negative infinity, see {@link #nextDown(Quadruple)}.
+   * @param x the starting value
+   * @return the value adjacent to {@code x} in the direction of negative infinity
+   */
+  public static QuadValue nextDown(QuadValue x) { return new QuadValue(nextDownInPlace(new Quadruple(x))); }
+
+  /**
+   * Returns the value adjacent to {@code start} in the direction of {@code direction},
+   * like {@link Math#nextAfter(double, double)}. If either argument is NaN, the result is NaN;
+   * if the arguments are equal (including {@code 0} and {@code -0}), the result has the value of {@code direction}.
+   * @param start the starting value
+   * @param direction the value indicating which of the neighbors of {@code start} is to be returned
+   * @return a new instance with the value adjacent to {@code start} in the direction of {@code direction}
+   */
+  public static Quadruple nextAfter(Quadruple start, Quadruple direction) {
+    return nextAfter(new Quadruple(start), start, direction);
+  }
+
+  /**
+   * Returns the value adjacent to {@code start} in the direction of {@code direction},
+   * see {@link #nextAfter(Quadruple, Quadruple)}.
+   * @param start the starting value
+   * @param direction the value indicating which of the neighbors of {@code start} is to be returned
+   * @return the value adjacent to {@code start} in the direction of {@code direction}
+   */
+  public static QuadValue nextAfter(QuadValue start, QuadValue direction) {
+    final Quadruple q = new Quadruple(start);
+    return new QuadValue(nextAfter(q, q, new Quadruple(direction)));
+  }
+
+  /**
+   * Returns the value with the magnitude of the first argument and the sign of the second one,
+   * like {@link Math#copySign(double, double)}. The sign of a NaN {@code sign} argument is taken as it is
+   * ({@link Quadruple#isNegative()}).
+   * @param magnitude the value providing the magnitude of the result
+   * @param sign the value providing the sign of the result
+   * @return a new instance with the magnitude of {@code magnitude} and the sign of {@code sign}
+   */
+  public static Quadruple copySign(Quadruple magnitude, Quadruple sign) {
+    final Quadruple result = new Quadruple(magnitude);
+    result.negative = sign.negative;
+    return result;
+  }
+
+  /**
+   * Returns the value with the magnitude of the first argument and the sign of the second one,
+   * see {@link #copySign(Quadruple, Quadruple)}.
+   * @param magnitude the value providing the magnitude of the result
+   * @param sign the value providing the sign of the result
+   * @return the value with the magnitude of {@code magnitude} and the sign of {@code sign}
+   */
+  public static QuadValue copySign(QuadValue magnitude, QuadValue sign) {
+    return magnitude.isNegative() == sign.isNegative() ? magnitude :
+      new QuadValue(sign.isNegative(), magnitude.exponent(), magnitude.mantHi(), magnitude.mantLo());
+  }
+
+  /**
+   * Returns {@code x * 2^scaleFactor}, like {@link Math#scalb(double, int)}.
+   * The result is exact if it's a normal value. If it is too large, the result is an infinity of the sign of {@code x};
+   * if it is subnormal, it gets rounded to the nearest subnormal value, ties away from zero
+   * (as all the operations of {@code Quadruple} round their results), and may become a zero of the sign of {@code x}.
+   * NaN, infinities and zeros are returned as they are.
+   * @param x the value to be scaled
+   * @param scaleFactor the power of two to scale {@code x} by
+   * @return a new instance with the value of {@code x * 2^scaleFactor}
+   */
+  public static Quadruple scalb(Quadruple x, int scaleFactor) { return scalbInPlace(new Quadruple(x), scaleFactor); }
+
+  /**
+   * Returns {@code x * 2^scaleFactor}, see {@link #scalb(Quadruple, int)}.
+   * @param x the value to be scaled
+   * @param scaleFactor the power of two to scale {@code x} by
+   * @return the value of {@code x * 2^scaleFactor}
+   */
+  public static QuadValue scalb(QuadValue x, int scaleFactor) {
+    return new QuadValue(scalbInPlace(new Quadruple(x), scaleFactor));
+  }
+
+  /**
+   * Returns the unbiased binary exponent of the argument, like {@link Math#getExponent(double)}:
+   * {@code e} for values in {@code [2^e, 2^(e+1))}, from {@code -2^31 + 2} for {@link Quadruple#minNormal() MIN_NORMAL}
+   * to {@code 2^31 - 1} for {@link Quadruple#maxValue() MAX_VALUE}. For zero and subnormal values,
+   * it's {@code -2^31 + 1} (the minimum exponent minus one); for NaN and infinities, it's {@code 2^31}
+   * (the maximum exponent plus one), which doesn't fit into an {@code int}, so the type of the result is {@code long}.
+   * <p>
+   * For finite values, the result is the same as that of {@link Quadruple#unbiasedExponent()}, which returns an {@code int}
+   * and is cheaper; for NaN and infinities, the latter returns {@code -2^31} ({@code Integer.MIN_VALUE}).
+   * @param x the value whose exponent is to be returned
+   * @return the unbiased binary exponent of {@code x}
+   */
+  public static long getExponent(Quadruple x)   { return (x.exponent & 0xFFFF_FFFFL) - EXPONENT_BIAS; }
+
+  /**
+   * Returns the unbiased binary exponent of the argument, see {@link #getExponent(Quadruple)}.
+   * For finite values, the result is the same as that of {@link QuadValue#unbiasedExponent()}.
+   * @param x the value whose exponent is to be returned
+   * @return the unbiased binary exponent of {@code x}
+   */
+  public static long getExponent(QuadValue x)   { return (x.exponent() & 0xFFFF_FFFFL) - EXPONENT_BIAS; }
+
+  /* ***********************************************************************************
+   ****** Private methods: operate on the fields of the given instance and return it ***
+   *********************************************************************************** */
+
+  private static final int FLOOR = 0, CEIL = 1, RINT = 2, ROUND = 3;
+
+  /** Rounds {@code q} to an integer in the given mode */
+  private static Quadruple toInteger(Quadruple q, int mode) {
+    if (q.exponent == EXPONENT_OF_INFINITY || q.isZero())     // NaN, Infinity, 0 and -0 remain as they are
+      return q;
+    final long e = (q.exponent & 0xFFFF_FFFFL) - EXPONENT_BIAS; // unbiased; very negative for subnormal values
+    if (e >= 128)                                             // No fractional bits
+      return q;
+    if (e < 0) {                                              // 0 < |q| < 1: the result is 0 or 1 of the same sign
+      final boolean one = switch (mode) {
+        case FLOOR -> q.negative;
+        case CEIL  -> !q.negative;
+        case ROUND -> e == -1;                                // [0.5, 1)
+        default    -> e == -1 && (q.mantHi | q.mantLo) != 0;  // (0.5, 1), 0.5 goes to 0, the even one
+      };
+      return one ? q.assignOne(false) : q.assignZero(false);
+    }
+
+    final int f = 128 - (int)e;                               // The number of fractional bits, 1..128
+    final long loMask = f >= 64 ? -1L : (1L << f) - 1;        // The fractional bits in mantLo
+    final long hiMask = f <= 64 ? 0 : f == 128 ? -1L : (1L << f - 64) - 1;
+    final long hi = q.mantHi, lo = q.mantLo;
+    final boolean fraction = ((hi & hiMask) | (lo & loMask)) != 0;
+    final int h = f - 1;                                      // The position of the bit of 1/2
+    final boolean half = ((h >= 64 ? hi >>> h - 64 : lo >>> h) & 1) != 0;
+    final boolean increment = switch (mode) {
+      case FLOOR -> q.negative && fraction;
+      case CEIL  -> !q.negative && fraction;
+      case ROUND -> half;
+      default    -> half && (belowHalf(hi, lo, h) || isOdd(hi, lo, f));
+    };
+
+    long newHi = hi & ~hiMask, newLo = lo & ~loMask;
+    if (increment) {                                          // Add 2^f to the mantissa
+      boolean carry;
+      if (f == 128) {
+        carry = true;
+      } else if (f >= 64) {
+        newHi += 1L << f - 64;
+        carry = newHi == 0;
+      } else {
+        newLo += 1L << f;
+        carry = newLo == 0 && ++newHi == 0;
+      }
+      if (carry) q.exponent++;                                // The mantissa is 0 now, the value is a power of two
+    }
+    q.mantHi = newHi;
+    q.mantLo = newLo;
+    return q;
+  }
+
+  /** Whether any bit of the 128-bit mantissa {@code hi:lo} below the bit {@code h} is set */
+  private static boolean belowHalf(long hi, long lo, int h) {
+    if (h > 64)
+      return (lo | hi & (1L << h - 64) - 1) != 0;
+    if (h == 64)
+      return lo != 0;
+    return (lo & (1L << h) - 1) != 0;
+  }
+
+  /** Whether the bit of the units ({@code f} bits above the LSB of the 128-bit mantissa, with the implied unity) is set */
+  private static boolean isOdd(long hi, long lo, int f) {
+    if (f == 128) return true;                                // The implied unity
+    return ((f >= 64 ? hi >>> f - 64 : lo >>> f) & 1) != 0;
+  }
+
+  /** Assigns the ulp of {@code x} to {@code q} */
+  private static Quadruple ulp(Quadruple q, Quadruple x) {
+    if (x.isNaN()) return q;
+    final long exp = x.exponent & 0xFFFF_FFFFL;
+    q.negative = false;
+    if (exp == (EXPONENT_OF_INFINITY & 0xFFFF_FFFFL)) return q;  // +Infinity
+    q.mantHi = q.mantLo = 0;
+    if (exp > 128) {                                          // A normal value, 2^(e - 128)
+      q.exponent = (int)(exp - 128);
+    } else {                                                  // A subnormal value
+      q.exponent = 0;
+      if (exp <= 1)       q.mantLo = 1;                       // MIN_VALUE, for subnormal x, zero and MIN_NORMAL
+      else if (exp > 64)  q.mantHi = 1L << exp - 65;
+      else                q.mantLo = 1L << exp - 1;
+    }
+    return q;
+  }
+
+  private static Quadruple nextUpInPlace(Quadruple q) {
+    if (q.isNaN()) return q;
+    if (q.isInfinite()) {
+      if (q.negative) {                                       // -MAX_VALUE
+        q.exponent = (int)EXPONENT_OF_MAX_VALUE;
+        q.mantHi = q.mantLo = -1;
+      }
+      return q;
+    }
+    if (q.isZero()) {                                         // MIN_VALUE
+      q.negative = false;
+      q.mantLo = 1;
+      return q;
+    }
+    if (q.negative) {                                         // Decrease the magnitude
+      if (q.mantLo-- == 0 && q.mantHi-- == 0)
+        q.exponent--;                                         // MIN_NORMAL becomes the greatest subnormal value
+    } else if (++q.mantLo == 0 && ++q.mantHi == 0) {          // Increase the magnitude
+      q.exponent++;                                           // MAX_VALUE becomes Infinity
+    }
+    return q;
+  }
+
+  private static Quadruple nextDownInPlace(Quadruple q) {
+    return nextUpInPlace(q.negate()).negate();
+  }
+
+  /** Assigns to {@code q} (the same as {@code start} or a copy of it) the neighbor of {@code start} */
+  private static Quadruple nextAfter(Quadruple q, Quadruple start, Quadruple direction) {
+    if (start.isNaN() || direction.isNaN())
+      return q.assignNaN();
+    final int comparison = start.isZero() && direction.isZero() ? 0 : start.compareTo(direction);
+    if (comparison == 0)
+      return q.assign(direction);
+    return comparison < 0 ? nextUpInPlace(q) : nextDownInPlace(q);
+  }
+
+  private static Quadruple scalbInPlace(Quadruple q, int scaleFactor) {
+    if (q.exponent == EXPONENT_OF_INFINITY || q.isZero())     // NaN, Infinity, 0 and -0 remain as they are
+      return q;
+    long exponent = q.exponent & 0xFFFF_FFFFL;
+    if (exponent == 0)                                        // Subnormal: make the mantissa normal
+      exponent = -normalizeMantissa(q);
+    exponent += scaleFactor;
+    if (exponent >= (EXPONENT_OF_INFINITY & 0xFFFF_FFFFL))
+      return q.assignInfinity(false);
+    if (exponent <= 0)
+      exponent = makeSubnormal(q, exponent);                  // 0, or 1 if rounded up to MIN_NORMAL; 0 may become zero
+    q.exponent = (int)exponent;
+    return q;
+  }
+
+}
