@@ -18,10 +18,8 @@
 
 package com.mvohm.quadruple;
 
-import static com.mvohm.quadruple.FusedMultiplyAdd.bitsAt;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
-import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
-import static com.mvohm.quadruple.UnsignedOps.unsignedMultiplyHigh;
+import static com.mvohm.quadruple.WideInt.*;
 
 /**
  * Correctly rounded roots for {@link QuadMath}: {@code hypot(x, y)} and {@code cbrt(x)}.
@@ -39,10 +37,6 @@ final class Roots {
 
   private Roots() {}
 
-  /** The exponent of the LSB of subnormal values */
-  private static final long MIN_LSB_EXPONENT  = 1L - EXPONENT_BIAS - 128;
-  /** The biased exponent of infinity, as an unsigned value */
-  private static final long INFINITY_EXPONENT = EXPONENT_OF_INFINITY & 0xFFFF_FFFFL;
   /**
    * If the exponents of x and y differ by more than this, hypot(x, y) == |x| (for |x| > |y|):
    * it's less than |x| * (1 + 2^-130), i.e. less than a half of the ulp above |x|
@@ -88,7 +82,7 @@ final class Roots {
     // a right shift by an even number of bits doesn't change the integer root of the shifted value
     final long[] radicand = shifted(n, 2 * (py - lsb + 1), 5);
     final long[] estimate = integerPart(Quadruple.sqrt(toQuadruple(radicand)));
-    return assignRoot(result, false, roundedRoot(estimate, radicand, 2), lsb);
+    return round(result, false, roundedRoot(estimate, radicand, 2), lsb - 1);     // Even: not rounded
   } // static Quadruple hypot(Quadruple result, Quadruple x, Quadruple y) {
 
   /* ***********************************************************************************
@@ -112,7 +106,7 @@ final class Roots {
     // Q = floor(cbrt(m) * 2^129) = floor(cbrt(s * 2^(259 + r))), 130 bits
     final long[] radicand = shifted(s, 259 + r, 7);
     final long[] estimate = integerPart(approximateCubeRoot(m).multiply(scale129()));
-    return assignRoot(result, x.negative, roundedRoot(estimate, radicand, 3), k - 128);
+    return round(result, x.negative, roundedRoot(estimate, radicand, 3), k - 129); // Even: not rounded
   } // static Quadruple cbrt(Quadruple result, Quadruple x) {
 
   /** @return an approximation of {@code cbrt(m)}, accurate to a few ulps: two Newton steps from {@code Math.cbrt()} */
@@ -174,63 +168,14 @@ final class Roots {
     return Long.compareUnsigned(x[0], 2) < 0;
   }
 
-  /**
-   * Assigns {@code (twiceRoot / 2) * 2^lsb}, normal or subnormal, to {@code result}
-   * @param twiceRoot twice the rounded root, an even number not greater than {@code 2^130}
-   */
-  private static Quadruple assignRoot(Quadruple result, boolean negative, long[] twiceRoot, long lsb) {
-    final long[] q = twiceRoot;
-    final long lo = q[0] >>> 1 | q[1] << 63, hi = q[1] >>> 1 | q[2] << 63;
-    long unity = q[2] >>> 1;
-    if (unity == 2) {                                         // The result is 2^129 (lo == hi == 0): one bit more
-      unity = 1;
-      lsb++;
-    }
-    if (unity == 0)                                           // Subnormal
-      return assign(result, negative, 0, hi, lo);
-    final long exponent = lsb + 128 + EXPONENT_BIAS;
-    if (exponent >= INFINITY_EXPONENT)
-      return assign(result, negative, INFINITY_EXPONENT, 0, 0);
-    return assign(result, negative, exponent, hi, lo);
-  } // private static Quadruple assignRoot(Quadruple result, boolean negative, long[] twiceRoot, long lsb) {
-
-  private static Quadruple assign(Quadruple q, boolean negative, long exponent, long mantHi, long mantLo) {
-    q.negative = negative;
-    q.exponent = (int)exponent;
-    q.mantHi = mantHi;
-    q.mantLo = mantLo;
-    return q;
-  }
-
   private static Quadruple abs(Quadruple result, Quadruple x) {
     return assign(result, false, x.exponent & 0xFFFF_FFFFL, x.mantHi, x.mantLo);
   }
 
-  /**
-   * Puts the 129-bit significand of a finite non-zero value with the implied unity into {@code significand}
-   * (least significant word first), normalizing subnormal values
-   * @return the exponent of the LSB of the significand
-   */
-  private static long unpack(Quadruple q, long[] significand) {
-    long exponent = q.exponent & 0xFFFF_FFFFL, hi = q.mantHi, lo = q.mantLo;
-    if (exponent == 0) {                                      // Subnormal: shift the leading 1 to the implied position
-      final int zeros = hi != 0 ? Long.numberOfLeadingZeros(hi) : 64 + Long.numberOfLeadingZeros(lo);
-      final int shift = zeros + 1;                            // 1..128
-      if (shift >= 128)      { hi = 0;                          lo = 0; }
-      else if (shift >= 64)  { hi = lo << shift - 64;           lo = 0; }
-      else                   { hi = hi << shift | lo >>> 64 - shift; lo <<= shift; }
-      exponent = -zeros;
-    }
-    significand[0] = lo;
-    significand[1] = hi;
-    significand[2] = 1;
-    return exponent - EXPONENT_BIAS - 128;
-  } // private static long unpack(Quadruple q, long[] significand) {
-
   /** @return the value of {@code r} (non-zero, up to 2^31 bits), truncated to 129 significant bits */
   private static Quadruple toQuadruple(long[] r) {
     final int bits = bitLength(r);
-    return new Quadruple(false, (int)(EXPONENT_BIAS + bits - 1), bitsAt(r, r.length, bits - 65L), bitsAt(r, r.length, bits - 129L));
+    return new Quadruple(false, (int)(EXPONENT_BIAS + bits - 1), bitsAt(r, bits - 65L), bitsAt(r, bits - 129L));
   }
 
   /** @return {@code floor(a)}, 3 words, for a positive normal {@code a < 2^192} */
@@ -239,62 +184,8 @@ final class Roots {
     final long[] significand = {a.mantLo, a.mantHi, 1};
     final long[] result = new long[3];
     for (int j = 0; j < 3; j++)
-      result[j] = bitsAt(significand, 3, 64L * j + 128 - exponent);
+      result[j] = bitsAt(significand, 64L * j + 128 - exponent);
     return result;
-  }
-
-  /** @return {@code value * 2^shift} ({@code floor} of it, if {@code shift < 0}) in {@code length} words */
-  private static long[] shifted(long[] value, long shift, int length) {
-    final long[] result = new long[length];
-    for (int j = 0; j < length; j++)
-      result[j] = bitsAt(value, value.length, 64L * j - shift);
-    return result;
-  }
-
-  /** @return the full product */
-  private static long[] multiply(long[] a, long[] b) {
-    final long[] product = new long[a.length + b.length];
-    for (int i = 0; i < a.length; i++) {
-      long carry = 0;
-      for (int j = 0; j < b.length; j++) {
-        long hi = unsignedMultiplyHigh(a[i], b[j]);
-        final long lo = a[i] * b[j];
-        final long s = lo + carry;           if (Long.compareUnsigned(s, lo) < 0) hi++;
-        final long t = s + product[i + j];   if (Long.compareUnsigned(t, s) < 0) hi++;
-        product[i + j] = t;
-        carry = hi;
-      }
-      product[i + b.length] = carry;
-    }
-    return product;
-  } // private static long[] multiply(long[] a, long[] b) {
-
-  /** Adds {@code y} to {@code x}, which must be long enough to hold the sum */
-  private static void addTo(long[] x, long[] y) {
-    long carry = 0;
-    for (int j = 0; j < x.length; j++) {
-      final long yj = j < y.length ? y[j] : 0;
-      final long s = x[j] + yj + carry;
-      carry = Long.compareUnsigned(s, x[j]) < 0 || carry != 0 && s == x[j] ? 1 : 0;
-      x[j] = s;
-    }
-  }
-
-  /** Compares two unsigned values of any lengths */
-  private static int compare(long[] x, long[] y) {
-    for (int j = Math.max(x.length, y.length) - 1; j >= 0; j--) {
-      final long xj = j < x.length ? x[j] : 0, yj = j < y.length ? y[j] : 0;
-      if (xj != yj)
-        return Long.compareUnsigned(xj, yj);
-    }
-    return 0;
-  }
-
-  private static int bitLength(long[] x) {
-    for (int j = x.length - 1; j >= 0; j--)
-      if (x[j] != 0)
-        return 64 * j + 64 - Long.numberOfLeadingZeros(x[j]);
-    return 0;
   }
 
 }

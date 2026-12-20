@@ -37,8 +37,12 @@ import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
  * methods of {@code Math}, unless stated otherwise.
  * <p>
  * The functions that round values to integers, the functions that operate on the binary representation
- * ({@link #ulp(Quadruple) ulp}, {@link #nextUp(Quadruple) nextUp}, {@link #scalb(Quadruple, int) scalb}, etc.)
- * and the constants are exact or correctly rounded.
+ * ({@link #ulp(Quadruple) ulp}, {@link #nextUp(Quadruple) nextUp}, {@link #scalb(Quadruple, int) scalb}, etc.),
+ * {@link #fma(Quadruple, Quadruple, Quadruple) fma}, {@link #hypot(Quadruple, Quadruple) hypot},
+ * {@link #cbrt(Quadruple) cbrt} and the constants are exact or correctly rounded (to the nearest, ties away from zero).
+ * The transcendental functions ({@link #exp(Quadruple) exp}, etc.) are almost correctly rounded:
+ * the result is the nearest {@code Quadruple} value, unless the exact value is closer than {@code 1e-15} ulp
+ * to the midpoint between two adjacent values, in which case it may be either of them.
  *
  * @author M.Vokhmentsev
  * @see Quadruple
@@ -375,6 +379,58 @@ public final class QuadMath {
    */
   public static QuadValue cbrt(QuadValue x) {
     return new QuadValue(Roots.cbrt(new Quadruple(), new Quadruple(x)));
+  }
+
+  /* ***********************************************************************************
+   ****** Exponential functions *******************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns <i>e</i> raised to the power of the argument, like {@link Math#exp(double)}.
+   * The result is almost correctly rounded: it's the {@code Quadruple} value nearest to the exact value, unless the latter
+   * is closer than {@code 1e-15} ulp to the midpoint between two adjacent values, in which case it may be either of them
+   * (i.e., the error is less than {@code 0.5 + 1e-15} ulp).
+   * <p>
+   * {@code exp(NaN)} is NaN, {@code exp(Infinity)} is {@code Infinity}, {@code exp(-Infinity)} is {@code +0},
+   * {@code exp(±0)} is 1. The result overflows to infinity for {@code x > ~1.4885e9}, and is subnormal or zero
+   * for {@code x < ~-1.4885e9}.
+   * @param x the exponent to raise <i>e</i> to
+   * @return a new instance with the value of <i>e</i><sup>{@code x}</sup>
+   */
+  public static Quadruple exp(Quadruple x) {
+    return Exponentials.exp(new Quadruple(), x);
+  }
+
+  /**
+   * Returns <i>e</i> raised to the power of the argument, almost correctly rounded, see {@link #exp(Quadruple)}.
+   * @param x the exponent to raise <i>e</i> to
+   * @return the value of <i>e</i><sup>{@code x}</sup>
+   */
+  public static QuadValue exp(QuadValue x) {
+    return new QuadValue(Exponentials.exp(new Quadruple(), new Quadruple(x)));
+  }
+
+  /**
+   * Returns <i>e</i><sup>{@code x}</sup>{@code  - 1}, like {@link Math#expm1(double)}; for small {@code x},
+   * it's much more accurate than {@code exp(x) - 1}. The result is almost correctly rounded, the same way as that
+   * of {@link #exp(Quadruple)}: the error is less than {@code 0.5 + 1e-15} ulp.
+   * <p>
+   * {@code expm1(NaN)} is NaN, {@code expm1(Infinity)} is {@code Infinity}, {@code expm1(-Infinity)} is {@code -1},
+   * {@code expm1(±0)} is {@code ±0}.
+   * @param x the exponent to raise <i>e</i> to
+   * @return a new instance with the value of <i>e</i><sup>{@code x}</sup>{@code  - 1}
+   */
+  public static Quadruple expm1(Quadruple x) {
+    return Exponentials.expm1(new Quadruple(), x);
+  }
+
+  /**
+   * Returns <i>e</i><sup>{@code x}</sup>{@code  - 1}, almost correctly rounded, see {@link #expm1(Quadruple)}.
+   * @param x the exponent to raise <i>e</i> to
+   * @return the value of <i>e</i><sup>{@code x}</sup>{@code  - 1}
+   */
+  public static QuadValue expm1(QuadValue x) {
+    return new QuadValue(Exponentials.expm1(new Quadruple(), new Quadruple(x)));
   }
 
   /* ***********************************************************************************

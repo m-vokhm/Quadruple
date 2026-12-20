@@ -1,0 +1,181 @@
+package com.mvohm.quadruple.tools;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/**
+ * Generates the source of {@code com.mvohm.quadruple.ExpTables}, the constants and tables for the exponential functions
+ * of {@code QuadMath}. All values are unsigned fixed-point numbers, least significant word first, rounded to the nearest:
+ * <ul>
+ *   <li>{@code LN2_BY_256}: {@code ln(2) / 256} with 256 fractional bits (4 words);</li>
+ *   <li>{@code POWERS_OF_TWO}: {@code 2^(j/256) - 1}, {@code j = 0..255}, with 192 fractional bits (3 words per entry);</li>
+ *   <li>{@code INVERSE_FACTORIALS}: {@code 1/n!}, {@code n = 2..27}, with 192 fractional bits (3 words per entry).</li>
+ * </ul>
+ * The powers of two are computed exactly: {@code floor(2^(j/256) * 2^193)} is the 256th root of {@code 2^(j + 193 * 256)}
+ * rounded down, i.e. eight nested integer square roots, and {@code round(y) == floor((floor(2y) + 1) / 2)};
+ * {@code ln(2)} is computed with 130 decimal digits ({@code 2 atanh(1/3)}).
+ *
+ * <p>Usage (from the project root, after {@code mvn test-compile}):
+ * <pre>java -cp target/test-classes com.mvohm.quadruple.tools.ExpTablesGenerator src/main/java/com/mvohm/quadruple</pre>
+ */
+public final class ExpTablesGenerator {
+
+  private ExpTablesGenerator() {}
+
+  public static final int TABLE_SIZE = 256;
+  public static final int FIRST_FACTORIAL = 2, LAST_FACTORIAL = 27;
+  /** The number of fractional bits in the tables */
+  public static final int FRACTION_BITS = 192;
+
+  public static void main(String[] args) throws IOException {
+    final Path dir = Paths.get(args.length > 0 ? args[0] : "src/main/java/com/mvohm/quadruple");
+    final Path path = dir.resolve("ExpTables.java");
+    Files.write(path, generateSource().replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8));   // The main sources use CRLF
+    System.out.println("Written " + path.toAbsolutePath());
+  }
+
+  /** @return {@code round(ln(2) / 256 * 2^256)}, 4 words */
+  public static long[] ln2By256() {
+    final MathContext mc = new MathContext(130);
+    final BigDecimal third = BigDecimal.ONE.divide(BigDecimal.valueOf(3), mc), ninth = third.multiply(third, mc);
+    BigDecimal sum = BigDecimal.ZERO, power = third;               // ln 2 = 2 * sum((1/3)^(2i+1) / (2i+1))
+    for (int i = 0; i < 150; i++) {
+      sum = sum.add(power.divide(BigDecimal.valueOf(2 * i + 1), mc), mc);
+      power = power.multiply(ninth, mc);
+    }
+    final BigDecimal scaled = sum.multiply(BigDecimal.valueOf(2)).multiply(new BigDecimal(BigInteger.ONE.shiftLeft(248)));
+    final BigDecimal fraction = scaled.subtract(new BigDecimal(scaled.toBigInteger())).abs();
+    if (fraction.subtract(new BigDecimal("0.5")).abs().compareTo(new BigDecimal("1e-30")) < 0)
+      throw new IllegalStateException("ln(2) is too close to a rounding boundary");
+    return words(scaled.setScale(0, RoundingMode.HALF_UP).toBigInteger(), 4);
+  }
+
+  /** @return {@code round(2^(j/256) * 2^192) - 2^192} for {@code j = 0..255}, 3 words per entry */
+  public static long[] powersOfTwo() {
+    final long[] table = new long[TABLE_SIZE * 3];
+    for (int j = 0; j < TABLE_SIZE; j++) {
+      BigInteger root = BigInteger.ONE.shiftLeft(j + (FRACTION_BITS + 1) * TABLE_SIZE);
+      for (int i = 0; i < 8; i++)                                  // 256 = 2^8
+        root = root.sqrt();                                        // floor(2^(j/256) * 2^193)
+      final BigInteger rounded = root.add(BigInteger.ONE).shiftRight(1);
+      System.arraycopy(words(rounded.clearBit(FRACTION_BITS), 3), 0, table, 3 * j, 3);
+    }
+    return table;
+  }
+
+  /** @return {@code round(2^192 / n!)} for {@code n = 2..27}, 3 words per entry */
+  public static long[] inverseFactorials() {
+    final long[] table = new long[(LAST_FACTORIAL - FIRST_FACTORIAL + 1) * 3];
+    BigInteger factorial = BigInteger.ONE;
+    for (int n = 1; n <= LAST_FACTORIAL; n++) {
+      factorial = factorial.multiply(BigInteger.valueOf(n));
+      if (n < FIRST_FACTORIAL) continue;
+      final BigInteger rounded = BigInteger.ONE.shiftLeft(FRACTION_BITS + 1).divide(factorial).add(BigInteger.ONE).shiftRight(1);
+      System.arraycopy(words(rounded, 3), 0, table, 3 * (n - FIRST_FACTORIAL), 3);
+    }
+    return table;
+  }
+
+  /** @return the lower {@code count} words of the value, least significant first */
+  public static long[] words(BigInteger value, int count) {
+    if (value.bitLength() > 64 * count)
+      throw new IllegalArgumentException("The value doesn't fit into " + count + " words: " + value.toString(16));
+    final long[] result = new long[count];
+    for (int i = 0; i < count; i++)
+      result[i] = value.shiftRight(64 * i).longValue();
+    return result;
+  }
+
+  static String generateSource() {
+    final StringBuilder sb = new StringBuilder();
+    sb.append(LICENSE).append("""
+        // GENERATED by com.mvohm.quadruple.tools.ExpTablesGenerator (src/test/java), do not edit by hand.
+
+        package com.mvohm.quadruple;
+
+        /**
+         * Constants and tables for the exponential functions of {@link QuadMath}. All values are unsigned fixed-point
+         * numbers, least significant word first, rounded to the nearest.
+         */
+        final class ExpTables {
+
+          private ExpTables() {}
+
+          /** {@code ln(2) / 256} with 256 fractional bits (4 words) */
+          static final long[] LN2_BY_256 = {
+        """);
+    appendWords(sb, ln2By256(), 4, i -> "");
+    sb.append("""
+          };
+
+          /** The first and the last {@code n} of {@link #INVERSE_FACTORIALS} */
+          static final int FIRST_FACTORIAL = %d, LAST_FACTORIAL = %d;
+
+          /** {@code 1/n!} for {@code n = FIRST_FACTORIAL..LAST_FACTORIAL}, with 192 fractional bits (3 words per entry) */
+          static final long[] INVERSE_FACTORIALS = {
+        """.formatted(FIRST_FACTORIAL, LAST_FACTORIAL));
+    appendWords(sb, inverseFactorials(), 3, i -> "1/" + (i + FIRST_FACTORIAL) + "!");
+    sb.append("""
+          };
+
+          /** {@code 2^(j/256) - 1} for {@code j = 0..255}, with 192 fractional bits (3 words per entry) */
+          static final long[] POWERS_OF_TWO = powersOfTwo();
+
+          private static long[] powersOfTwo() {
+            return new long[] {
+        """);
+    appendWords(sb, powersOfTwo(), 3, i -> "2^(" + i + "/256)");
+    sb.append("""
+            };
+          }
+
+        }
+        """);
+    return sb.toString();
+  } // static String generateSource() {
+
+  private static void appendWords(StringBuilder sb, long[] values, int perLine, java.util.function.IntFunction<String> comment) {
+    for (int i = 0; i < values.length; i += perLine) {
+      sb.append("      ");
+      for (int k = 0; k < perLine; k++)
+        sb.append(hex(values[i + k])).append(", ");
+      final String c = comment.apply(i / perLine);
+      sb.setLength(sb.length() - 1);
+      sb.append(c.isEmpty() ? "" : " // " + c).append('\n');
+    }
+  }
+
+  private static String hex(long value) {
+    final String h = String.format("%016x", value);
+    return "0x" + h.substring(0, 4) + "_" + h.substring(4, 8) + "_" + h.substring(8, 12) + "_" + h.substring(12) + "L";
+  }
+
+  private static final String LICENSE = """
+      /*
+
+       Copyright 2026 M.Vokhmentsev
+
+       Licensed under the Apache License, Version 2.0 (the "License");
+       you may not use this file except in compliance with the License.
+       You may obtain a copy of the License at
+
+           http://www.apache.org/licenses/LICENSE-2.0
+
+       Unless required by applicable law or agreed to in writing, software
+       distributed under the License is distributed on an "AS IS" BASIS,
+       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+       See the License for the specific language governing permissions and
+       limitations under the License.
+
+      */
+
+      """;
+
+}
