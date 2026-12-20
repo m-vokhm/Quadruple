@@ -19,9 +19,11 @@
 package com.mvohm.quadruple;
 
 import static com.mvohm.quadruple.ExpTables.LN2_BY_256;
+import static com.mvohm.quadruple.ExpTables.LN2_BY_256_WIDE;
 import static com.mvohm.quadruple.LogTables.*;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.WideInt.*;
+
 
 /**
  * The logarithmic functions for {@link QuadMath}: {@code log(x)}, {@code log2(x)}, {@code log10(x)} and
@@ -44,6 +46,9 @@ import static com.mvohm.quadruple.WideInt.*;
  * (or {@code x} is taken, if 1 is negligible), and its logarithm is found as described above.
  * <p>
  * The relative error before the rounding is less than about {@code 2^-183}, i.e. less than {@code 2^-54} ulp of the result.
+ * <p>
+ * For {@code pow}, the same is done with 256 fractional bits ({@link #logWide256(Quadruple)}), with longer series
+ * and 256-bit tables.
  */
 final class Logarithms {
 
@@ -55,9 +60,13 @@ final class Logarithms {
   /** {@code log1p(x)} is computed by its series for {@code |x|} less than this */
   static final double LOG1P_SERIES_LIMIT = 1.0 / 128;
   /** The last term of {@code S(t)} for {@code |t| < 1/128}: {@code t^27/28 < 2^-193} */
-  private static final int NEAR_ONE_SERIES_LAST = LAST_INVERSE;
+  private static final int NEAR_ONE_SERIES_LAST = 28;
   /** The last term of {@code S(t)} for {@code |t| <= 1/512}, when the absolute error matters: {@code t^22/23 < 2^-202} */
   private static final int SERIES_LAST = 22;
+  /** The same for 256 fractional bits: {@code t^37/38 < 2^-264} */
+  private static final int NEAR_ONE_SERIES_LAST_WIDE = 38;
+  /** The same for 256 fractional bits: {@code t^30/31 < 2^-274} */
+  private static final int SERIES_LAST_WIDE = 30;
   /** For {@code x} with greater exponents of the LSB, {@code log1p(x) == log(x)}: {@code 1/x < 2^-428} is negligible */
   private static final long LOG1P_NEGLIGIBLE_ONE_EXPONENT = 300;
 
@@ -96,11 +105,21 @@ final class Logarithms {
     return log1pWide(x).roundTo(result);
   } // static Quadruple log1p(Quadruple result, Quadruple x) {
 
+  /**
+   * @return the natural logarithm of a finite positive {@code x} with 256 fractional bits (for {@code x} close to 1,
+   * with the relative precision of 256 bits), for {@code pow}
+   */
+  static Wide logWide256(Quadruple x) {
+    final long[] s = new long[3];
+    final long p = unpack(x, s);
+    return logWide(p + 128, new long[] {0, 0, s[0], s[1], 1}, 4);
+  }
+
   /** @return the logarithm of a finite positive {@code x} to the given base, before the rounding */
   static Wide logWide(Quadruple x, int base) {
     final long[] s = new long[3];
     final long p = unpack(x, s);
-    final Wide log = logWide(p + 128, new long[] {0, s[0], s[1], 1});
+    final Wide log = logWide(p + 128, new long[] {0, s[0], s[1], 1}, 3);
     return switch (base) {
       case BINARY  -> new Wide(log.negative(), multiply(log.words(), INV_LN2), log.lsbExponent() - 256);
       case DECIMAL -> new Wide(log.negative(), multiply(log.words(), INV_LN10), log.lsbExponent() - 256);
@@ -127,86 +146,103 @@ final class Logarithms {
     } else
       addTo(y, one);
     final int top = bitLength(y) - 1;
-    return logWide(lsb + top, shifted(y, 192 - top, 4));      // m with 192 fractional bits, truncated
+    return logWide(lsb + top, shifted(y, 192 - top, 4), 3);   // m with 192 fractional bits, truncated
   } // static Wide log1pWide(Quadruple x) {
 
   /**
-   * @return {@code log(2^e * m)} before the rounding
-   * @param m 4 words, {@code 1 <= m < 2} with 192 fractional bits
+   * @return {@code log(2^e * m)} before the rounding, with {@code 64 * w} fractional bits
+   * (its relative precision is that for {@code x} close to 1)
+   * @param m {@code w + 1} words, {@code 1 <= m < 2} with {@code 64 * w} fractional bits
+   * @param w 3 or 4, the number of fractional words
    */
-  private static Wide logWide(long e, long[] m) {
-    if (e == -1 && m[2] >>> 58 == 0x3F) {                     // m >= 2 - 1/64: x = m/2 >= 1 - 1/128
-      m = shifted(m, -1, 4);
+  private static Wide logWide(long e, long[] m, int w) {
+    if (e == -1 && m[w - 1] >>> 58 == 0x3F) {                 // m >= 2 - 1/64: x = m/2 >= 1 - 1/128
+      m = shifted(m, -1, w + 1);
       e = 0;
     }
-    if (e == 0 && (m[3] == 0 || m[2] >>> 57 == 0)) {          // 1 - 1/128 <= x < 1 + 1/128: t * (1 - t * S(t)), t exact
+    if (e == 0 && (m[w] == 0 || m[w - 1] >>> 57 == 0)) {      // 1 - 1/128 <= x < 1 + 1/128: t * (1 - t * S(t)), t exact
       final long[] d = m.clone();
-      final boolean tNegative = subtractFrom(d, new long[] {0, 0, 0, 1});
+      final boolean tNegative = subtractFrom(d, one(w));
       if (tNegative)
         negate(d);
-      final long[] t = {d[0], d[1], d[2]};
-      return new Wide(tNegative, multiply(t, oneMinusTS(t, tNegative, NEAR_ONE_SERIES_LAST)), -384);
+      final long[] t = WideInt.words(d, 0, w);
+      final int lastTerm = w == 3 ? NEAR_ONE_SERIES_LAST : NEAR_ONE_SERIES_LAST_WIDE;
+      return new Wide(tNegative, multiply(t, oneMinusTS(t, tNegative, lastTerm)), -128 * w);
     }
 
-    int j = (int)(((m[2] >>> 55) + 1) >>> 1);                 // round((m - 1) * 256)
+    int j = (int)(((m[w - 1] >>> 55) + 1) >>> 1);             // round((m - 1) * 256)
     if (j == 256) {                                           // m close to 2: 2^(e+1) * m/2
-      m = shifted(m, -1, 4);
+      m = shifted(m, -1, w + 1);
       e++;
       j = 0;
     }
     final long[] d = m.clone();                               // m - c, c = 1 + j/256
-    final boolean tNegative = subtractFrom(d, new long[] {0, 0, (long)j << 56, 1});
+    final long[] c = one(w);
+    c[w - 1] = (long)j << 56;
+    final boolean tNegative = subtractFrom(d, c);
     if (tNegative)
       negate(d);
-    long[] t = {d[0], d[1], d[2]};                            // |m - c| <= 1/512
+    long[] t = WideInt.words(d, 0, w);                        // |m - c| <= 1/512
     if (j != 0)
-      t = divide(shifted(t, 8, 3), 256 + j);                  // |t| = |m - c| / c
+      t = divide(shifted(t, 8, w), 256 + j);                  // |t| = |m - c| / c
 
-    // e ln(2) + ln(c) + log1p(t), two's complement with 192 fractional bits
-    final long[] sum = shifted(multiply(new long[] {Math.abs(e)}, LN2_BY_256), -56, 5);
+    // e ln(2) + ln(c) + log1p(t), two's complement with 64 * w fractional bits
+    final long[] sum = shifted(multiply(new long[] {Math.abs(e)}, w == 3 ? LN2_BY_256 : LN2_BY_256_WIDE), -56, w + 2);
     if (e < 0)
       negate(sum);
-    final int i = 3 * j;
-    addTo(sum, new long[] {LOGARITHMS[i], LOGARITHMS[i + 1], LOGARITHMS[i + 2]});
-    final long[] log1p = multiply(t, oneMinusTS(t, tNegative, SERIES_LAST));    // 384 fractional bits, < 2^-8
-    final long[] log1pFraction = {log1p[3], log1p[4], log1p[5]};
+    addTo(sum, WideInt.words(w == 3 ? LOGARITHMS : LOGARITHMS_WIDE, w * j, w));
+    final int lastTerm = w == 3 ? SERIES_LAST : SERIES_LAST_WIDE;
+    final long[] log1p = multiply(t, oneMinusTS(t, tNegative, lastTerm));        // 128 * w fractional bits, < 2^-8
+    final long[] log1pFraction = upperHalf(log1p, w);
     if (tNegative) subtractFrom(sum, log1pFraction);
     else           addTo(sum, log1pFraction);
-    final boolean negative = sum[4] < 0;
+    final boolean negative = sum[w + 1] < 0;
     if (negative)
       negate(sum);
-    return new Wide(negative, sum, -192);
-  } // private static Wide logWide(long e, long[] m) {
+    return new Wide(negative, sum, -64 * w);
+  } // private static Wide logWide(long e, long[] m, int w) {
 
-  /** @return {@code 1 - t * S(t)}, 4 words with 192 fractional bits, for {@code |t| < 1/128} */
+  /** @return 1 with {@code 64 * w} fractional bits, {@code w + 1} words */
+  private static long[] one(int w) {
+    final long[] one = new long[w + 1];
+    one[w] = 1;
+    return one;
+  }
+
+  /** @return {@code 1 - t * S(t)}, {@code w + 1} words with {@code 64 * w} fractional bits, for {@code |t| < 1/128}, {@code w = t.length} */
   private static long[] oneMinusTS(long[] t, boolean tNegative, int lastTerm) {
-    final long[] product = multiply(t, series(t, !tNegative, lastTerm));
-    final long[] ts = {product[3], product[4], product[5]};
-    final long[] factor = {0, 0, 0, 1};
+    final int w = t.length;
+    final long[] ts = upperHalf(multiply(t, series(t, !tNegative, lastTerm)), w);
+    final long[] factor = one(w);
     if (tNegative) addTo(factor, ts);
     else           subtractFrom(factor, ts);
     return factor;
   }
 
   /**
-   * @return {@code S = 1/2 + r/3 + r^2/4 + ... + r^(lastTerm - 2)/lastTerm}, 192 fractional bits,
+   * @return {@code S = 1/2 + r/3 + r^2/4 + ... + r^(lastTerm - 2)/lastTerm}, with {@code 64 * r.length} fractional bits,
    * for {@code |r| < 1/128} (here {@code r = -t}), by Horner's scheme; all partial sums are positive
    */
   private static long[] series(long[] r, boolean negative, int lastTerm) {
-    long[] sum = inverse(lastTerm);
+    final int w = r.length;
+    long[] sum = inverse(lastTerm, w);
     for (int i = lastTerm - 1; i >= FIRST_INVERSE; i--) {
-      final long[] product = multiply(r, sum);
-      final long[] term = {product[3], product[4], product[5]};
-      sum = inverse(i);
+      final long[] term = upperHalf(multiply(r, sum), w);
+      sum = inverse(i, w);
       if (negative) subtractFrom(sum, term);
       else          addTo(sum, term);
     }
     return sum;
   }
 
-  private static long[] inverse(int i) {
-    final int k = 3 * (i - FIRST_INVERSE);
-    return new long[] {INVERSES[k], INVERSES[k + 1], INVERSES[k + 2]};
+  /** @return {@code 1/i} with {@code 64 * w} fractional bits */
+  private static long[] inverse(int i, int w) {
+    return w == 3 ? WideInt.words(INVERSES, 3 * (i - FIRST_INVERSE), 3) : WideInt.words(INVERSES_WIDE, 4 * (i - FIRST_INVERSE), 4);
+  }
+
+  /** @return words {@code w..2w-1} of the product (the fractional product truncated to {@code w} words) */
+  private static long[] upperHalf(long[] product, int w) {
+    return WideInt.words(product, w, w);
   }
 
   /** @return {@code floor(x / divisor)} for {@code 0 < divisor < 2^31} */

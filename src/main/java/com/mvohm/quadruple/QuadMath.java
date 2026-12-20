@@ -40,9 +40,11 @@ import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
  * ({@link #ulp(Quadruple) ulp}, {@link #nextUp(Quadruple) nextUp}, {@link #scalb(Quadruple, int) scalb}, etc.),
  * {@link #fma(Quadruple, Quadruple, Quadruple) fma}, {@link #hypot(Quadruple, Quadruple) hypot},
  * {@link #cbrt(Quadruple) cbrt} and the constants are exact or correctly rounded (to the nearest, ties away from zero).
- * The transcendental functions ({@link #exp(Quadruple) exp}, etc.) are almost correctly rounded:
+ * The transcendental functions ({@link #exp(Quadruple) exp}, {@link #log(Quadruple) log},
+ * {@link #pow(Quadruple, Quadruple) pow}, etc.) are almost correctly rounded:
  * the result is the nearest {@code Quadruple} value, unless the exact value is closer than {@code 1e-15} ulp
- * to the midpoint between two adjacent values, in which case it may be either of them.
+ * to the midpoint between two adjacent values, in which case it may be either of them
+ * (for {@code pow} with an integer exponent, exact midpoints are rounded correctly).
  *
  * @author M.Vokhmentsev
  * @see Quadruple
@@ -530,6 +532,69 @@ public final class QuadMath {
    */
   public static QuadValue log1p(QuadValue x) {
     return new QuadValue(Logarithms.log1p(new Quadruple(), new Quadruple(x)));
+  }
+
+  /* ***********************************************************************************
+   ****** Powers **********************************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns {@code x} raised to the power of {@code y}, like {@link Math#pow(double, double)}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * For integer {@code y}, it is correctly rounded if the exact value of {@code x^y} is representable or is halfway between
+   * two adjacent representable values (it's possible, e.g. for {@code x^2}, when the significand of {@code x}
+   * has no more than 65 significant bits): such values are found exactly, rounded half away from zero.
+   * <p>
+   * The special cases are the same as those of {@link Math#pow(double, double)}:
+   * <ul>
+   *   <li>if {@code y} is {@code ±0}, the result is 1, even if {@code x} is NaN;</li>
+   *   <li>otherwise, if either argument is NaN, the result is NaN (including {@code pow(1, NaN)});</li>
+   *   <li>if {@code y} is infinite: if {@code |x| > 1}, the result is {@code Infinity} for {@code y = Infinity}
+   *       and {@code +0} for {@code y = -Infinity}; if {@code |x| < 1}, vice versa; if {@code |x| == 1}, the result is NaN;</li>
+   *   <li>if {@code x} is {@code ±0} or infinite, the result is {@code ±0} or infinite, as the limit of {@code x^y},
+   *       negative only if {@code x} is negative and {@code y} is an odd integer;</li>
+   *   <li>if {@code x} is negative and finite: if {@code y} is an integer, the result is {@code |x|^y}, negated
+   *       for odd {@code y}; otherwise it's NaN.</li>
+   * </ul>
+   * @param x the base
+   * @param y the exponent
+   * @return a new instance with the value of {@code x^y}
+   */
+  public static Quadruple pow(Quadruple x, Quadruple y) {
+    return Powers.pow(new Quadruple(), x, y);
+  }
+
+  /**
+   * Returns {@code x} raised to the power of {@code y}, almost correctly rounded, see {@link #pow(Quadruple, Quadruple)}.
+   * @param x the base
+   * @param y the exponent
+   * @return the value of {@code x^y}
+   */
+  public static QuadValue pow(QuadValue x, QuadValue y) {
+    return new QuadValue(Powers.pow(new Quadruple(), new Quadruple(x), new Quadruple(y)));
+  }
+
+  /**
+   * Returns {@code x} raised to the power of {@code n}; the same as {@code pow(x, new Quadruple(n))},
+   * see {@link #pow(Quadruple, Quadruple)}.
+   * @param x the base
+   * @param n the exponent
+   * @return a new instance with the value of {@code x^n}
+   */
+  public static Quadruple pow(Quadruple x, long n) {
+    return Powers.pow(new Quadruple(), x, new Quadruple(n));
+  }
+
+  /**
+   * Returns {@code x} raised to the power of {@code n}; the same as {@code pow(x, new QuadValue(n))},
+   * see {@link #pow(Quadruple, Quadruple)}.
+   * @param x the base
+   * @param n the exponent
+   * @return the value of {@code x^n}
+   */
+  public static QuadValue pow(QuadValue x, long n) {
+    return new QuadValue(Powers.pow(new Quadruple(), new Quadruple(x), new Quadruple(n)));
   }
 
   /* ***********************************************************************************

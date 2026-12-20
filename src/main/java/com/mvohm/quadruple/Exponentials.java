@@ -22,6 +22,7 @@ import static com.mvohm.quadruple.ExpTables.*;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.WideInt.*;
 
+
 /**
  * The exponential functions for {@link QuadMath}: {@code exp(x)} and {@code expm1(x) = exp(x) - 1}.
  * <p>
@@ -51,6 +52,8 @@ final class Exponentials {
   private static final double SCALED_INVERSE_LN2 = 256 / Math.log(2);
   /** The last term of {@code S(r)} for {@code |r| <= ~ln(2)/512 < 2^-9.5}: the first omitted term, {@code r^16/16!}, is less than {@code 2^-196} */
   private static final int EXP_SERIES_LAST = 15;
+  /** The same for 256 fractional bits: {@code r^21/21! < 2^-265} */
+  private static final int EXP_SERIES_LAST_WIDE = 20;
   /** {@code expm1(x) = 2^k * ... - 1} for greater {@code k} is computed without subtracting 1, which is below the precision */
   private static final int EXPM1_MAX_K_WITH_ONE = 200;
 
@@ -94,18 +97,45 @@ final class Exponentials {
 
   /** @return {@code exp(x)} before the rounding, for a finite non-zero {@code |x| <= EXP_LIMIT} */
   static Wide expWide(Quadruple x) {
-    final long n = Math.round(x.doubleValue() * SCALED_INVERSE_LN2);
+    final long[] s = new long[3];
+    final long p = unpack(x, s);
+    final long[] z = shifted(s, p + 256, 5);                  // |x| with 256 fractional bits, |x| < 2^31
+    return expWide(x.negative, z, Math.round(x.doubleValue() * SCALED_INVERSE_LN2), 3);
+  }
+
+  /**
+   * @return {@code exp(z)} before the rounding, with 512 fractional bits (the relative error is about {@code 2^-250}),
+   * for {@code pow}
+   * @param z {@code |z| < EXP_LIMIT} with 320 fractional bits, 6 words; it's overwritten
+   */
+  static Wide expWide320(boolean negative, long[] z) {
+    double d = z[5] + (z[4] >>> 11) * 0x1p-53;
+    if (negative) d = -d;
+    return expWide(negative, z, Math.round(d * SCALED_INVERSE_LN2), 4);
+  }
+
+  /**
+   * @return {@code exp(z) = 2^k * 2^(j/256) * exp(r)}, where {@code n = 256 k + j} and {@code r = z - n ln(2) / 256},
+   * before the rounding, with {@code 128 * w} fractional bits
+   * @param z {@code |z|}, {@code w + 2} words with {@code 64 * (w + 1)} fractional bits; it's overwritten
+   * @param n {@code round(z * 256 / ln(2))}, maybe with an error of 1
+   * @param w 3 or 4, the number of fractional words of the computation
+   */
+  private static Wide expWide(boolean zNegative, long[] z, long n, int w) {
     final long k = n >> 8;
     final int j = (int)(n & 255);
-    final long[] r = new long[3];
-    final boolean rNegative = reduce(x, n, r);
-    final long[] q = expm1OfSmall(r, rNegative, EXP_SERIES_LAST);
-    final long[] e = {0, 0, 0, 1};                            // exp(r) = 1 + q
+    final boolean rNegative = reduce(zNegative, z, n, w);
+    final long[] r = WideInt.words(z, 1, w);                  // |r| with 64 * w fractional bits (truncated)
+    final long[] q = expm1OfSmall(r, rNegative, w == 3 ? EXP_SERIES_LAST : EXP_SERIES_LAST_WIDE);
+    final long[] e = w == 3 ? new long[] {0, 0, 0, 1} : new long[] {0, 0, 0, 0, 1};    // exp(r) = 1 + q
     if (rNegative) subtractFrom(e, q);
     else           addTo(e, q);
-    final long[] t = {POWERS_OF_TWO[3 * j], POWERS_OF_TWO[3 * j + 1], POWERS_OF_TWO[3 * j + 2], 1};
-    return new Wide(false, multiply(t, e), k - 384);          // 2^k * 2^(j/256) * exp(r), 384 fractional bits
-  } // static Wide expWide(Quadruple x) {
+    final int i = w * j;
+    final long[] t = w == 3                                   // 2^(j/256)
+        ? new long[] {POWERS_OF_TWO[i], POWERS_OF_TWO[i + 1], POWERS_OF_TWO[i + 2], 1}
+        : new long[] {POWERS_OF_TWO_WIDE[i], POWERS_OF_TWO_WIDE[i + 1], POWERS_OF_TWO_WIDE[i + 2], POWERS_OF_TWO_WIDE[i + 3], 1};
+    return new Wide(false, multiply(t, e), k - 128 * w);      // 2^k * 2^(j/256) * exp(r)
+  } // private static Wide expWide(boolean zNegative, long[] z, long n, int w) {
 
   /** @return {@code exp(x) - 1} before the rounding, for a finite non-zero {@code EXPM1_MINUS_ONE_LIMIT <= x <= EXP_LIMIT} */
   static Wide expm1Wide(Quadruple x) {
@@ -134,28 +164,22 @@ final class Exponentials {
   } // static Wide expm1Wide(Quadruple x) {
 
   /**
-   * Computes {@code r = x - n * ln(2)/256}
-   * @param r receives {@code |r|} with 192 fractional bits (truncated)
+   * Replaces {@code |z|} with {@code |r|}, {@code r = z - n * ln(2)/256}
+   * @param z {@code |z|} with {@code 64 * (w + 1)} fractional bits; receives {@code |r|}
    * @return true if {@code r} is negative
    */
-  private static boolean reduce(Quadruple x, long n, long[] r) {
-    final long[] s = new long[3];
-    final long p = unpack(x, s);
-    final long[] difference = shifted(s, p + 256, 5);         // |x| with 256 fractional bits, |x| < 2^31
-    final long[] product = multiply(new long[] {Math.abs(n)}, LN2_BY_256);   // |n| * ln(2)/256, the same scale
-    boolean negative = x.negative;                            // n has the sign of x, or is 0
-    if (subtractFrom(difference, product)) {
-      negate(difference);
+  private static boolean reduce(boolean zNegative, long[] z, long n, int w) {
+    final long[] product = multiply(new long[] {Math.abs(n)}, w == 3 ? LN2_BY_256 : LN2_BY_256_WIDE);   // The same scale
+    boolean negative = zNegative;                             // n has the sign of z, or is 0
+    if (subtractFrom(z, product)) {
+      negate(z);
       negative = !negative;
     }
-    r[0] = difference[1];
-    r[1] = difference[2];
-    r[2] = difference[3];
     return negative;
-  } // private static boolean reduce(Quadruple x, long n, long[] r) {
+  } // private static boolean reduce(boolean zNegative, long[] z, long n, int w) {
 
   /**
-   * @return {@code |exp(r) - 1| = |r + r^2 * S(r)|}, 192 fractional bits, for {@code |r| < 1/16}
+   * @return {@code |exp(r) - 1| = |r + r^2 * S(r)|}, with {@code 64 * r.length} fractional bits, for {@code |r| < 1/16}
    * (it has the sign of {@code r})
    */
   private static long[] expm1OfSmall(long[] r, boolean negative, int lastTerm) {
@@ -167,30 +191,29 @@ final class Exponentials {
   }
 
   /**
-   * @return {@code S(r) = 1/2! + r/3! + r^2/4! + ... + r^(lastTerm-2)/lastTerm!}, 192 fractional bits,
+   * @return {@code S(r) = 1/2! + r/3! + r^2/4! + ... + r^(lastTerm-2)/lastTerm!}, with {@code 64 * r.length} fractional bits,
    * for {@code |r| < 1/16}, by Horner's scheme; all partial sums are positive
    */
   private static long[] series(long[] r, boolean negative, int lastTerm) {
-    long[] sum = inverseFactorial(lastTerm);
+    long[] sum = inverseFactorial(lastTerm, r.length);
     for (int i = lastTerm - 1; i >= FIRST_FACTORIAL; i--) {
       final long[] term = multiplyFractions(r, sum);
-      sum = inverseFactorial(i);
+      sum = inverseFactorial(i, r.length);
       if (negative) subtractFrom(sum, term);
       else          addTo(sum, term);
     }
     return sum;
   }
 
-  /** @return a new array with {@code 1/n!}, 192 fractional bits */
-  private static long[] inverseFactorial(int n) {
-    final int i = 3 * (n - FIRST_FACTORIAL);
-    return new long[] {INVERSE_FACTORIALS[i], INVERSE_FACTORIALS[i + 1], INVERSE_FACTORIALS[i + 2]};
+  /** @return a new array with {@code 1/n!}, {@code 64 * w} fractional bits */
+  private static long[] inverseFactorial(int n, int w) {
+    final int i = w * (n - FIRST_FACTORIAL);
+    return w == 3 ? WideInt.words(INVERSE_FACTORIALS, i, 3) : WideInt.words(INVERSE_FACTORIALS_WIDE, i, 4);
   }
 
-  /** @return {@code a * b} (truncated) for 192-bit fractions */
+  /** @return {@code a * b} (truncated) for fractions of the same length */
   private static long[] multiplyFractions(long[] a, long[] b) {
-    final long[] product = multiply(a, b);
-    return new long[] {product[3], product[4], product[5]};
+    return WideInt.words(multiply(a, b), a.length, a.length);
   }
 
 }

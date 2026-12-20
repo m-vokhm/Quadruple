@@ -94,6 +94,93 @@ public final class ReferenceFunctions {
     return toExact(ln(ONE.add(ex)));
   }
 
+  /**
+   * @return {@code x^y} for finite non-zero {@code x} and {@code y}, {@code x > 0} or an integer {@code y},
+   * {@code |y ln|x|| < 2.2e9}; exact if {@link #powExactly(Quadruple, Quadruple)} gives it
+   */
+  public static ExactValue pow(Quadruple x, Quadruple y) {
+    final ExactValue exact = powExactly(x, y);
+    if (exact != null) return exact;
+    final boolean negative = x.isNegative() && isOddInteger(y);
+    final BigDecimal lnX = ln(ExactValue.of(abs(x)));
+    final ExactValue ey = ExactValue.of(y);
+    final ExactValue result;
+    if (ey.binaryExponent() < -400)                           // |z| < 2^-368, exp(z) = 1 + z
+      result = ONE.add(toExact(lnX).multiply(ey));
+    else if (ey.binaryExponent() > 400)
+      throw new IllegalArgumentException("pow(" + x + ", " + y + ") is too large");
+    else {
+      final BigDecimal z = lnX.multiply(ey.toBigDecimal(), MC);
+      if (z.abs().compareTo(new BigDecimal("1e-60")) < 0)     // exp(z) = 1 + z, z^2/2 < 2^-270 ulp
+        result = ONE.add(toExact(z));
+      else {
+        final Reduced r = reduce(z);
+        result = toExact(expOfReduced(r.r)).multiply(ExactValue.of(false, BigInteger.ONE, r.k));
+      }
+    }
+    return negative ? result.negate() : result;
+  }
+
+  /**
+   * @return {@code x^y}, computed exactly, for an integer {@code y}, if {@code |x|} is a power of two,
+   * or if {@code y > 0} and the result has no more than ~3000 bits; otherwise null
+   */
+  public static ExactValue powExactly(Quadruple x, Quadruple y) {
+    final BigInteger n = integerValue(y);
+    if (n == null) return null;
+    final boolean negative = x.isNegative() && n.testBit(0);
+    final BigInteger m = significand(x);
+    final int zeros = m.getLowestSetBit();
+    final BigInteger odd = m.shiftRight(zeros);
+    final long e = ExactValue.of(abs(x)).binaryExponent() - (m.bitLength() - 1) + zeros;    // |x| = odd * 2^e
+    ExactValue result;
+    if (odd.equals(BigInteger.ONE)) {
+      if (e == 0)
+        result = ONE;
+      else if (n.bitLength() > 40)
+        return null;
+      else
+        result = ExactValue.of(false, BigInteger.ONE, n.longValueExact() * e);
+    } else {
+      if (n.signum() < 0 || n.bitLength() > 12 || n.intValue() * (long)odd.bitLength() > 3000) return null;
+      result = ExactValue.of(false, odd.pow(n.intValue()), n.intValue() * e);
+    }
+    return negative ? result.negate() : result;
+  }
+
+  /**
+   * @return the value of a finite non-zero integer {@code y}, or null if it's not an integer;
+   * values greater than {@code 2^328} are replaced with even numbers greater than {@code 2^328}
+   */
+  private static BigInteger integerValue(Quadruple y) {
+    final BigInteger m = significand(y);
+    final long lsbExponent = ExactValue.of(y).binaryExponent() - (m.bitLength() - 1);
+    final BigInteger n;
+    if (lsbExponent >= 0)
+      n = m.shiftLeft((int)Math.min(lsbExponent, 200));
+    else if (m.getLowestSetBit() >= -lsbExponent)
+      n = m.shiftRight((int)-lsbExponent);
+    else
+      return null;
+    return y.isNegative() ? n.negate() : n;
+  }
+
+  private static boolean isOddInteger(Quadruple y) {
+    final BigInteger n = integerValue(y);
+    return n != null && n.testBit(0);
+  }
+
+  /** @return the significand of a finite non-zero {@code x} as an integer (129 bits for normal values) */
+  private static BigInteger significand(Quadruple x) {
+    final BigInteger m = new BigInteger(Long.toUnsignedString(x.mantHi())).shiftLeft(64)
+                         .or(new BigInteger(Long.toUnsignedString(x.mantLo())));
+    return x.exponent() == 0 ? m : m.setBit(128);
+  }
+
+  private static Quadruple abs(Quadruple x) {
+    return x.isNegative() ? new Quadruple(x).negate() : x;
+  }
+
   /** For greater exponents, {@code log1p(x)} is taken equal to {@code log(x)}: the difference, {@code ~1/x}, is negligible */
   private static final long LOG1P_NEGLIGIBLE_ONE_EXPONENT = 400;
   private static final BigDecimal LN10 = LN2.multiply(BigDecimal.valueOf(3)).add(lnOfReduced(new BigDecimal("1.25")), MC);

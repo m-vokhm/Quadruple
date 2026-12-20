@@ -33,6 +33,41 @@ final class WideInt {
 
   private WideInt() {}
 
+  /**
+   * @return a new array with {@code count} words of {@code source} from {@code offset}; for 3, 4 and 5 words,
+   * explicitly (it's notably faster than copying a variable number of words); words beyond {@code source} are 0
+   */
+  static long[] words(long[] source, int offset, int count) {
+    return switch (count) {
+      case 3 -> new long[] {source[offset], source[offset + 1], source[offset + 2]};
+      case 4 -> new long[] {source[offset], source[offset + 1], source[offset + 2], word(source, offset + 3)};
+      case 5 -> new long[] {source[offset], source[offset + 1], source[offset + 2], source[offset + 3], word(source, offset + 4)};
+      default -> {
+        final long[] result = new long[count];
+        System.arraycopy(source, offset, result, 0, Math.min(count, source.length - offset));
+        yield result;
+      }
+    };
+  }
+
+  private static long word(long[] source, int index) {
+    return index < source.length ? source[index] : 0;
+  }
+
+  /**
+   * @return a table of 3-word entries, the entries of the given table of 4-word entries rounded to the nearest
+   * (half up), i.e. without the least significant word; the values must be less than {@code 2^256 - 2^63}
+   */
+  static long[] narrowed(long[] wide) {
+    final long[] result = new long[wide.length / 4 * 3];
+    for (int i = 0, k = 0; i < wide.length; i += 4, k += 3) {
+      final long[] entry = {wide[i + 1], wide[i + 2], wide[i + 3]};
+      addTo(entry, new long[] {wide[i] >>> 63});
+      System.arraycopy(entry, 0, result, k, 3);
+    }
+    return result;
+  }
+
   /** A value before the final rounding: {@code |words| * 2^lsbExponent} with the given sign */
   record Wide(boolean negative, long[] words, long lsbExponent) {
     Quadruple roundTo(Quadruple result) {

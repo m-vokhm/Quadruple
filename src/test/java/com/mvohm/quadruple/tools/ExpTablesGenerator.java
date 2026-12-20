@@ -16,19 +16,22 @@ import java.nio.file.Paths;
  * All values are unsigned fixed-point numbers, least significant word first, rounded to the nearest.
  * <p>{@code ExpTables}:
  * <ul>
- *   <li>{@code LN2_BY_256}: {@code ln(2) / 256} with 256 fractional bits (4 words);</li>
- *   <li>{@code POWERS_OF_TWO}: {@code 2^(j/256) - 1}, {@code j = 0..255}, with 192 fractional bits (3 words per entry);</li>
- *   <li>{@code INVERSE_FACTORIALS}: {@code 1/n!}, {@code n = 2..27}, with 192 fractional bits (3 words per entry).</li>
+ *   <li>{@code LN2_BY_256}: {@code ln(2) / 256} with 256 fractional bits (4 words), {@code LN2_BY_256_WIDE}: the same
+ *   with 320 fractional bits (5 words);</li>
+ *   <li>{@code POWERS_OF_TWO_WIDE}: {@code 2^(j/256) - 1}, {@code j = 0..255}, with 256 fractional bits (4 words per entry);</li>
+ *   <li>{@code INVERSE_FACTORIALS_WIDE}: {@code 1/n!}, {@code n = 2..27}, with 256 fractional bits (4 words per entry).</li>
  * </ul>
  * {@code LogTables}:
  * <ul>
- *   <li>{@code LOGARITHMS}: {@code ln(1 + j/256)}, {@code j = 0..255}, with 192 fractional bits (3 words per entry);</li>
- *   <li>{@code INVERSES}: {@code 1/i}, {@code i = 2..28}, with 192 fractional bits (3 words per entry);</li>
+ *   <li>{@code LOGARITHMS_WIDE}: {@code ln(1 + j/256)}, {@code j = 0..255}, with 256 fractional bits (4 words per entry);</li>
+ *   <li>{@code INVERSES_WIDE}: {@code 1/i}, {@code i = 2..38}, with 256 fractional bits (4 words per entry);</li>
  *   <li>{@code INV_LN2}: {@code 1/ln(2)} with 256 fractional bits (5 words), {@code INV_LN10}: {@code 1/ln(10)}
  *   with 256 fractional bits (4 words).</li>
  * </ul>
+ * The tables with 192 fractional bits ({@code POWERS_OF_TWO}, {@code INVERSE_FACTORIALS}, {@code LOGARITHMS}, {@code INVERSES})
+ * are the wide ones rounded at run time; {@code ExpTablesTest} checks that it gives the correctly rounded values.
  * The logarithms are computed with 130 decimal digits as {@code 2 atanh(j / (512 + j))}.
- * The powers of two are computed exactly: {@code floor(2^(j/256) * 2^193)} is the 256th root of {@code 2^(j + 193 * 256)}
+ * The powers of two are computed exactly: {@code floor(2^(j/256) * 2^(b+1))} is the 256th root of {@code 2^(j + (b+1) * 256)}
  * rounded down, i.e. eight nested integer square roots, and {@code round(y) == floor((floor(2y) + 1) / 2)};
  * {@code ln(2)} is computed with 130 decimal digits ({@code 2 atanh(1/3)}).
  *
@@ -41,8 +44,10 @@ public final class ExpTablesGenerator {
 
   public static final int TABLE_SIZE = 256;
   public static final int FIRST_FACTORIAL = 2, LAST_FACTORIAL = 27;
-  /** The number of fractional bits in the tables */
+  /** The number of fractional bits in the narrow tables (computed from the wide ones at run time) */
   public static final int FRACTION_BITS = 192;
+  /** The number of fractional bits in the wide tables */
+  public static final int WIDE_FRACTION_BITS = 256;
 
   public static void main(String[] args) throws IOException {
     final Path dir = Paths.get(args.length > 0 ? args[0] : "src/main/java/com/mvohm/quadruple");
@@ -54,29 +59,31 @@ public final class ExpTablesGenerator {
     }
   }
 
-  public static final int FIRST_INVERSE = 2, LAST_INVERSE = 28;
+  public static final int FIRST_INVERSE = 2, LAST_INVERSE = 38;
   private static final MathContext MC = new MathContext(130);
 
-  /** @return {@code round(ln(2) / 256 * 2^256)}, 4 words */
-  public static long[] ln2By256() {
-    return words(rounded(ln(BigInteger.valueOf(512), BigInteger.valueOf(256)), 248, "ln(2)"), 4);
+  /** @return {@code round(ln(2) / 256 * 2^(64 * words))} */
+  public static long[] ln2By256(int words) {
+    return words(rounded(ln(BigInteger.valueOf(512), BigInteger.valueOf(256)), 64 * words - 8, "ln(2)"), words);
   }
 
-  /** @return {@code round(ln(1 + j/256) * 2^192)} for {@code j = 0..255}, 3 words per entry */
-  public static long[] logarithms() {
-    final long[] table = new long[TABLE_SIZE * 3];
+  /** @return {@code round(ln(1 + j/256) * 2^bits)} for {@code j = 0..255}, {@code bits/64} words per entry */
+  public static long[] logarithms(int bits) {
+    final int w = bits / 64;
+    final long[] table = new long[TABLE_SIZE * w];
     for (int j = 1; j < TABLE_SIZE; j++)
-      System.arraycopy(words(rounded(ln(BigInteger.valueOf(256 + j), BigInteger.valueOf(256)), FRACTION_BITS, "ln(1 + " + j + "/256)"), 3),
-                       0, table, 3 * j, 3);
+      System.arraycopy(words(rounded(ln(BigInteger.valueOf(256 + j), BigInteger.valueOf(256)), bits, "ln(1 + " + j + "/256)"), w),
+                       0, table, w * j, w);
     return table;
   }
 
-  /** @return {@code round(2^192 / i)} for {@code i = 2..28}, 3 words per entry */
-  public static long[] inverses() {
-    final long[] table = new long[(LAST_INVERSE - FIRST_INVERSE + 1) * 3];
+  /** @return {@code round(2^bits / i)} for {@code i = FIRST_INVERSE..LAST_INVERSE}, {@code bits/64} words per entry */
+  public static long[] inverses(int bits) {
+    final int w = bits / 64;
+    final long[] table = new long[(LAST_INVERSE - FIRST_INVERSE + 1) * w];
     for (int i = FIRST_INVERSE; i <= LAST_INVERSE; i++) {
-      final BigInteger rounded = BigInteger.ONE.shiftLeft(FRACTION_BITS + 1).divide(BigInteger.valueOf(i)).add(BigInteger.ONE).shiftRight(1);
-      System.arraycopy(words(rounded, 3), 0, table, 3 * (i - FIRST_INVERSE), 3);
+      final BigInteger rounded = BigInteger.ONE.shiftLeft(bits + 1).divide(BigInteger.valueOf(i)).add(BigInteger.ONE).shiftRight(1);
+      System.arraycopy(words(rounded, w), 0, table, w * (i - FIRST_INVERSE), w);
     }
     return table;
   }
@@ -113,28 +120,30 @@ public final class ExpTablesGenerator {
     return scaled.setScale(0, RoundingMode.HALF_UP).toBigInteger();
   }
 
-  /** @return {@code round(2^(j/256) * 2^192) - 2^192} for {@code j = 0..255}, 3 words per entry */
-  public static long[] powersOfTwo() {
-    final long[] table = new long[TABLE_SIZE * 3];
+  /** @return {@code round(2^(j/256) * 2^bits) - 2^bits} for {@code j = 0..255}, {@code bits/64} words per entry */
+  public static long[] powersOfTwo(int bits) {
+    final int w = bits / 64;
+    final long[] table = new long[TABLE_SIZE * w];
     for (int j = 0; j < TABLE_SIZE; j++) {
-      BigInteger root = BigInteger.ONE.shiftLeft(j + (FRACTION_BITS + 1) * TABLE_SIZE);
+      BigInteger root = BigInteger.ONE.shiftLeft(j + (bits + 1) * TABLE_SIZE);
       for (int i = 0; i < 8; i++)                                  // 256 = 2^8
-        root = root.sqrt();                                        // floor(2^(j/256) * 2^193)
+        root = root.sqrt();                                        // floor(2^(j/256) * 2^(bits + 1))
       final BigInteger rounded = root.add(BigInteger.ONE).shiftRight(1);
-      System.arraycopy(words(rounded.clearBit(FRACTION_BITS), 3), 0, table, 3 * j, 3);
+      System.arraycopy(words(rounded.clearBit(bits), w), 0, table, w * j, w);
     }
     return table;
   }
 
-  /** @return {@code round(2^192 / n!)} for {@code n = 2..27}, 3 words per entry */
-  public static long[] inverseFactorials() {
-    final long[] table = new long[(LAST_FACTORIAL - FIRST_FACTORIAL + 1) * 3];
+  /** @return {@code round(2^bits / n!)} for {@code n = FIRST_FACTORIAL..LAST_FACTORIAL}, {@code bits/64} words per entry */
+  public static long[] inverseFactorials(int bits) {
+    final int w = bits / 64;
+    final long[] table = new long[(LAST_FACTORIAL - FIRST_FACTORIAL + 1) * w];
     BigInteger factorial = BigInteger.ONE;
     for (int n = 1; n <= LAST_FACTORIAL; n++) {
       factorial = factorial.multiply(BigInteger.valueOf(n));
       if (n < FIRST_FACTORIAL) continue;
-      final BigInteger rounded = BigInteger.ONE.shiftLeft(FRACTION_BITS + 1).divide(factorial).add(BigInteger.ONE).shiftRight(1);
-      System.arraycopy(words(rounded, 3), 0, table, 3 * (n - FIRST_FACTORIAL), 3);
+      final BigInteger rounded = BigInteger.ONE.shiftLeft(bits + 1).divide(factorial).add(BigInteger.ONE).shiftRight(1);
+      System.arraycopy(words(rounded, w), 0, table, w * (n - FIRST_FACTORIAL), w);
     }
     return table;
   }
@@ -167,27 +176,40 @@ public final class ExpTablesGenerator {
           /** {@code ln(2) / 256} with 256 fractional bits (4 words) */
           static final long[] LN2_BY_256 = {
         """);
-    appendWords(sb, ln2By256(), 4, i -> "");
+    appendWords(sb, ln2By256(4), 4, i -> "");
+    sb.append("""
+          };
+
+          /** {@code ln(2) / 256} with 320 fractional bits (5 words) */
+          static final long[] LN2_BY_256_WIDE = {
+        """);
+    appendWords(sb, ln2By256(5), 5, i -> "");
     sb.append("""
           };
 
           /** The first and the last {@code n} of {@link #INVERSE_FACTORIALS} */
           static final int FIRST_FACTORIAL = %d, LAST_FACTORIAL = %d;
 
-          /** {@code 1/n!} for {@code n = FIRST_FACTORIAL..LAST_FACTORIAL}, with 192 fractional bits (3 words per entry) */
-          static final long[] INVERSE_FACTORIALS = {
+          /** {@code 1/n!} for {@code n = FIRST_FACTORIAL..LAST_FACTORIAL}, with 256 fractional bits (4 words per entry) */
+          static final long[] INVERSE_FACTORIALS_WIDE = {
         """.formatted(FIRST_FACTORIAL, LAST_FACTORIAL));
-    appendWords(sb, inverseFactorials(), 3, i -> "1/" + (i + FIRST_FACTORIAL) + "!");
+    appendWords(sb, inverseFactorials(WIDE_FRACTION_BITS), 4, i -> "1/" + (i + FIRST_FACTORIAL) + "!");
     sb.append("""
           };
 
-          /** {@code 2^(j/256) - 1} for {@code j = 0..255}, with 192 fractional bits (3 words per entry) */
-          static final long[] POWERS_OF_TWO = powersOfTwo();
+          /** {@link #INVERSE_FACTORIALS_WIDE}, rounded to 192 fractional bits (3 words per entry) */
+          static final long[] INVERSE_FACTORIALS = WideInt.narrowed(INVERSE_FACTORIALS_WIDE);
+
+          /** {@code 2^(j/256) - 1} for {@code j = 0..255}, with 256 fractional bits (4 words per entry) */
+          static final long[] POWERS_OF_TWO_WIDE = powersOfTwo();
+
+          /** {@link #POWERS_OF_TWO_WIDE}, rounded to 192 fractional bits (3 words per entry) */
+          static final long[] POWERS_OF_TWO = WideInt.narrowed(POWERS_OF_TWO_WIDE);
 
           private static long[] powersOfTwo() {
             return new long[] {
         """);
-    appendWords(sb, powersOfTwo(), 3, i -> "2^(" + i + "/256)");
+    appendWords(sb, powersOfTwo(WIDE_FRACTION_BITS), 4, i -> "2^(" + i + "/256)");
     sb.append("""
             };
           }
@@ -229,20 +251,26 @@ public final class ExpTablesGenerator {
           /** The first and the last {@code i} of {@link #INVERSES} */
           static final int FIRST_INVERSE = %d, LAST_INVERSE = %d;
 
-          /** {@code 1/i} for {@code i = FIRST_INVERSE..LAST_INVERSE}, with 192 fractional bits (3 words per entry) */
-          static final long[] INVERSES = {
+          /** {@code 1/i} for {@code i = FIRST_INVERSE..LAST_INVERSE}, with 256 fractional bits (4 words per entry) */
+          static final long[] INVERSES_WIDE = {
         """.formatted(FIRST_INVERSE, LAST_INVERSE));
-    appendWords(sb, inverses(), 3, i -> "1/" + (i + FIRST_INVERSE));
+    appendWords(sb, inverses(WIDE_FRACTION_BITS), 4, i -> "1/" + (i + FIRST_INVERSE));
     sb.append("""
           };
 
-          /** {@code ln(1 + j/256)} for {@code j = 0..255}, with 192 fractional bits (3 words per entry) */
-          static final long[] LOGARITHMS = logarithms();
+          /** {@link #INVERSES_WIDE}, rounded to 192 fractional bits (3 words per entry) */
+          static final long[] INVERSES = WideInt.narrowed(INVERSES_WIDE);
+
+          /** {@code ln(1 + j/256)} for {@code j = 0..255}, with 256 fractional bits (4 words per entry) */
+          static final long[] LOGARITHMS_WIDE = logarithms();
+
+          /** {@link #LOGARITHMS_WIDE}, rounded to 192 fractional bits (3 words per entry) */
+          static final long[] LOGARITHMS = WideInt.narrowed(LOGARITHMS_WIDE);
 
           private static long[] logarithms() {
             return new long[] {
         """);
-    appendWords(sb, logarithms(), 3, i -> "ln(1 + " + i + "/256)");
+    appendWords(sb, logarithms(WIDE_FRACTION_BITS), 4, i -> "ln(1 + " + i + "/256)");
     sb.append("""
             };
           }
