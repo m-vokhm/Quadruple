@@ -10,7 +10,7 @@ import java.math.MathContext;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code ExpTables}: must be the output of {@code ExpTablesGenerator}, and the values must be correctly rounded,
+ * {@code ExpTables} and {@code LogTables}: must be the output of {@code ExpTablesGenerator}, and the values must be correctly rounded,
  * which is checked independently of the generator, with exact integer arithmetic.
  */
 public class ExpTablesTest {
@@ -61,6 +61,70 @@ public class ExpTablesTest {
     final BigDecimal scaled = ln2.multiply(new BigDecimal(BigInteger.ONE.shiftLeft(248)), mc);
     final BigDecimal table = new BigDecimal(value(ExpTables.LN2_BY_256, 0, 4));
     assertThat(table.subtract(scaled).abs()).isLessThan(new BigDecimal("0.5"));
+  }
+
+  @Test
+  void logTablesShouldBeTheOutputOfTheGenerator() {
+    assertThat(LogTables.LOGARITHMS).isEqualTo(logarithms());
+    assertThat(LogTables.INVERSES).isEqualTo(inverses());
+    assertThat(LogTables.INV_LN2).isEqualTo(invLn2());
+    assertThat(LogTables.INV_LN10).isEqualTo(invLn10());
+    assertThat(LogTables.FIRST_INVERSE).isEqualTo(FIRST_INVERSE);
+    assertThat(LogTables.LAST_INVERSE).isEqualTo(LAST_INVERSE);
+  }
+
+  /** By the exponent: {@code exp((t - 1/2) / 2^192) <= 1 + j/256 <= exp((t + 1/2) / 2^192)} */
+  @Test
+  void logarithmsShouldBeCorrectlyRounded() {
+    final BigDecimal unit = new BigDecimal(BigInteger.ONE.shiftLeft(FRACTION_BITS + 1));      // 2^193
+    for (int j = 0; j < 256; j++) {
+      final BigInteger twoT = value(LogTables.LOGARITHMS, j, 3).shiftLeft(1);
+      final BigDecimal c = BigDecimal.ONE.add(BigDecimal.valueOf(j).divide(BigDecimal.valueOf(256)));
+      final BigDecimal lower = exp(new BigDecimal(twoT.subtract(BigInteger.ONE)).divide(unit, MC));
+      final BigDecimal upper = exp(new BigDecimal(twoT.add(BigInteger.ONE)).divide(unit, MC));
+      assertThat(lower).as("ln(1 + %d/256), lower bound", j).isLessThanOrEqualTo(c);
+      assertThat(upper).as("ln(1 + %d/256), upper bound", j).isGreaterThanOrEqualTo(c);
+    }
+  }
+
+  @Test
+  void inversesShouldBeCorrectlyRounded() {
+    for (int i = FIRST_INVERSE; i <= LAST_INVERSE; i++) {
+      final BigInteger twoT = value(LogTables.INVERSES, i - FIRST_INVERSE, 3).shiftLeft(1);
+      final BigInteger twoV = BigInteger.ONE.shiftLeft(FRACTION_BITS + 1);
+      final BigInteger n = BigInteger.valueOf(i);
+      assertThat(twoT.subtract(BigInteger.ONE).multiply(n)).as("1/%d, lower bound", i).isLessThanOrEqualTo(twoV);
+      assertThat(twoT.add(BigInteger.ONE).multiply(n)).as("1/%d, upper bound", i).isGreaterThan(twoV);
+    }
+  }
+
+  /** With ln(2) = sum(1 / (k 2^k)) and ln(10) = 3 ln(2) + ln(1.25), ln(1.25) = sum(0.2^k / k) */
+  @Test
+  void inverseLogarithmsShouldBeCorrectlyRounded() {
+    BigDecimal ln2 = BigDecimal.ZERO, half = BigDecimal.ONE, ln125 = BigDecimal.ZERO, fifth = BigDecimal.ONE;
+    for (int k = 1; k < 460; k++) {
+      half = half.divide(BigDecimal.valueOf(2), MC);
+      ln2 = ln2.add(half.divide(BigDecimal.valueOf(k), MC), MC);
+      fifth = fifth.multiply(new BigDecimal("0.2"), MC);
+      ln125 = ln125.add(fifth.divide(BigDecimal.valueOf(k), MC), MC);
+    }
+    final BigDecimal ln10 = ln2.multiply(BigDecimal.valueOf(3)).add(ln125, MC);
+    final BigDecimal scale = new BigDecimal(BigInteger.ONE.shiftLeft(256));
+    final BigDecimal half1 = new BigDecimal("0.5");
+    assertThat(new BigDecimal(value(LogTables.INV_LN2, 0, 5)).subtract(scale.divide(ln2, MC)).abs()).isLessThan(half1);
+    assertThat(new BigDecimal(value(LogTables.INV_LN10, 0, 4)).subtract(scale.divide(ln10, MC)).abs()).isLessThan(half1);
+  }
+
+  private static final MathContext MC = new MathContext(130);
+
+  /** @return exp(x) for 0 <= x < 1, by the series */
+  private static BigDecimal exp(BigDecimal x) {
+    BigDecimal sum = BigDecimal.ONE, term = BigDecimal.ONE;
+    for (int n = 1; n < 200; n++) {
+      term = term.multiply(x, MC).divide(BigDecimal.valueOf(n), MC);
+      sum = sum.add(term, MC);
+    }
+    return sum;
   }
 
   /** @return entry {@code i} of the table, {@code size} words, as an unsigned integer */

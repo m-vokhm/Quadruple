@@ -11,13 +11,23 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * Generates the source of {@code com.mvohm.quadruple.ExpTables}, the constants and tables for the exponential functions
- * of {@code QuadMath}. All values are unsigned fixed-point numbers, least significant word first, rounded to the nearest:
+ * Generates the sources of {@code com.mvohm.quadruple.ExpTables} and {@code com.mvohm.quadruple.LogTables},
+ * the constants and tables for the exponential and logarithmic functions of {@code QuadMath}.
+ * All values are unsigned fixed-point numbers, least significant word first, rounded to the nearest.
+ * <p>{@code ExpTables}:
  * <ul>
  *   <li>{@code LN2_BY_256}: {@code ln(2) / 256} with 256 fractional bits (4 words);</li>
  *   <li>{@code POWERS_OF_TWO}: {@code 2^(j/256) - 1}, {@code j = 0..255}, with 192 fractional bits (3 words per entry);</li>
  *   <li>{@code INVERSE_FACTORIALS}: {@code 1/n!}, {@code n = 2..27}, with 192 fractional bits (3 words per entry).</li>
  * </ul>
+ * {@code LogTables}:
+ * <ul>
+ *   <li>{@code LOGARITHMS}: {@code ln(1 + j/256)}, {@code j = 0..255}, with 192 fractional bits (3 words per entry);</li>
+ *   <li>{@code INVERSES}: {@code 1/i}, {@code i = 2..28}, with 192 fractional bits (3 words per entry);</li>
+ *   <li>{@code INV_LN2}: {@code 1/ln(2)} with 256 fractional bits (5 words), {@code INV_LN10}: {@code 1/ln(10)}
+ *   with 256 fractional bits (4 words).</li>
+ * </ul>
+ * The logarithms are computed with 130 decimal digits as {@code 2 atanh(j / (512 + j))}.
  * The powers of two are computed exactly: {@code floor(2^(j/256) * 2^193)} is the 256th root of {@code 2^(j + 193 * 256)}
  * rounded down, i.e. eight nested integer square roots, and {@code round(y) == floor((floor(2y) + 1) / 2)};
  * {@code ln(2)} is computed with 130 decimal digits ({@code 2 atanh(1/3)}).
@@ -36,25 +46,71 @@ public final class ExpTablesGenerator {
 
   public static void main(String[] args) throws IOException {
     final Path dir = Paths.get(args.length > 0 ? args[0] : "src/main/java/com/mvohm/quadruple");
-    final Path path = dir.resolve("ExpTables.java");
-    Files.write(path, generateSource().replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8));   // The main sources use CRLF
-    System.out.println("Written " + path.toAbsolutePath());
+    for (final String name: new String[] {"ExpTables", "LogTables"}) {
+      final Path path = dir.resolve(name + ".java");
+      final String source = name.equals("ExpTables") ? generateSource() : generateLogSource();
+      Files.write(path, source.replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8));   // The main sources use CRLF
+      System.out.println("Written " + path.toAbsolutePath());
+    }
   }
+
+  public static final int FIRST_INVERSE = 2, LAST_INVERSE = 28;
+  private static final MathContext MC = new MathContext(130);
 
   /** @return {@code round(ln(2) / 256 * 2^256)}, 4 words */
   public static long[] ln2By256() {
-    final MathContext mc = new MathContext(130);
-    final BigDecimal third = BigDecimal.ONE.divide(BigDecimal.valueOf(3), mc), ninth = third.multiply(third, mc);
-    BigDecimal sum = BigDecimal.ZERO, power = third;               // ln 2 = 2 * sum((1/3)^(2i+1) / (2i+1))
-    for (int i = 0; i < 150; i++) {
-      sum = sum.add(power.divide(BigDecimal.valueOf(2 * i + 1), mc), mc);
-      power = power.multiply(ninth, mc);
+    return words(rounded(ln(BigInteger.valueOf(512), BigInteger.valueOf(256)), 248, "ln(2)"), 4);
+  }
+
+  /** @return {@code round(ln(1 + j/256) * 2^192)} for {@code j = 0..255}, 3 words per entry */
+  public static long[] logarithms() {
+    final long[] table = new long[TABLE_SIZE * 3];
+    for (int j = 1; j < TABLE_SIZE; j++)
+      System.arraycopy(words(rounded(ln(BigInteger.valueOf(256 + j), BigInteger.valueOf(256)), FRACTION_BITS, "ln(1 + " + j + "/256)"), 3),
+                       0, table, 3 * j, 3);
+    return table;
+  }
+
+  /** @return {@code round(2^192 / i)} for {@code i = 2..28}, 3 words per entry */
+  public static long[] inverses() {
+    final long[] table = new long[(LAST_INVERSE - FIRST_INVERSE + 1) * 3];
+    for (int i = FIRST_INVERSE; i <= LAST_INVERSE; i++) {
+      final BigInteger rounded = BigInteger.ONE.shiftLeft(FRACTION_BITS + 1).divide(BigInteger.valueOf(i)).add(BigInteger.ONE).shiftRight(1);
+      System.arraycopy(words(rounded, 3), 0, table, 3 * (i - FIRST_INVERSE), 3);
     }
-    final BigDecimal scaled = sum.multiply(BigDecimal.valueOf(2)).multiply(new BigDecimal(BigInteger.ONE.shiftLeft(248)));
+    return table;
+  }
+
+  /** @return {@code round(2^256 / ln(2))}, 5 words */
+  public static long[] invLn2() {
+    return words(rounded(BigDecimal.ONE.divide(ln(BigInteger.TWO, BigInteger.ONE), MC), 256, "1/ln(2)"), 5);
+  }
+
+  /** @return {@code round(2^256 / ln(10))}, 4 words */
+  public static long[] invLn10() {   // ln(10) = 3 ln(2) + ln(10/8)
+    final BigDecimal ln10 = ln(BigInteger.TWO, BigInteger.ONE).multiply(BigDecimal.valueOf(3)).add(ln(BigInteger.TEN, BigInteger.valueOf(8)), MC);
+    return words(rounded(BigDecimal.ONE.divide(ln10, MC), 256, "1/ln(10)"), 4);
+  }
+
+  /** @return {@code ln(p/q)} for {@code q <= p < 3q}, as {@code 2 atanh((p - q) / (p + q))}, 130 digits */
+  private static BigDecimal ln(BigInteger p, BigInteger q) {
+    final BigDecimal u = new BigDecimal(p.subtract(q)).divide(new BigDecimal(p.add(q)), MC), u2 = u.multiply(u, MC);
+    BigDecimal sum = BigDecimal.ZERO, power = u;
+    for (int i = 0; i < 400 && power.signum() != 0; i++) {
+      sum = sum.add(power.divide(BigDecimal.valueOf(2 * i + 1), MC), MC);
+      power = power.multiply(u2, MC);
+      if (power.compareTo(new BigDecimal("1e-140")) < 0) break;
+    }
+    return sum.multiply(BigDecimal.valueOf(2), MC);
+  }
+
+  /** @return {@code round(v * 2^bits)}, checking that it's not too close to a rounding boundary */
+  private static BigInteger rounded(BigDecimal v, int bits, String name) {
+    final BigDecimal scaled = v.multiply(new BigDecimal(BigInteger.ONE.shiftLeft(bits)));
     final BigDecimal fraction = scaled.subtract(new BigDecimal(scaled.toBigInteger())).abs();
     if (fraction.subtract(new BigDecimal("0.5")).abs().compareTo(new BigDecimal("1e-30")) < 0)
-      throw new IllegalStateException("ln(2) is too close to a rounding boundary");
-    return words(scaled.setScale(0, RoundingMode.HALF_UP).toBigInteger(), 4);
+      throw new IllegalStateException(name + " is too close to a rounding boundary");
+    return scaled.setScale(0, RoundingMode.HALF_UP).toBigInteger();
   }
 
   /** @return {@code round(2^(j/256) * 2^192) - 2^192} for {@code j = 0..255}, 3 words per entry */
@@ -140,6 +196,61 @@ public final class ExpTablesGenerator {
         """);
     return sb.toString();
   } // static String generateSource() {
+
+  static String generateLogSource() {
+    final StringBuilder sb = new StringBuilder();
+    sb.append(LICENSE).append("""
+        // GENERATED by com.mvohm.quadruple.tools.ExpTablesGenerator (src/test/java), do not edit by hand.
+
+        package com.mvohm.quadruple;
+
+        /**
+         * Constants and tables for the logarithmic functions of {@link QuadMath}. All values are unsigned fixed-point
+         * numbers, least significant word first, rounded to the nearest.
+         */
+        final class LogTables {
+
+          private LogTables() {}
+
+          /** {@code 1/ln(2)} with 256 fractional bits (5 words) */
+          static final long[] INV_LN2 = {
+        """);
+    appendWords(sb, invLn2(), 5, i -> "");
+    sb.append("""
+          };
+
+          /** {@code 1/ln(10)} with 256 fractional bits (4 words) */
+          static final long[] INV_LN10 = {
+        """);
+    appendWords(sb, invLn10(), 4, i -> "");
+    sb.append("""
+          };
+
+          /** The first and the last {@code i} of {@link #INVERSES} */
+          static final int FIRST_INVERSE = %d, LAST_INVERSE = %d;
+
+          /** {@code 1/i} for {@code i = FIRST_INVERSE..LAST_INVERSE}, with 192 fractional bits (3 words per entry) */
+          static final long[] INVERSES = {
+        """.formatted(FIRST_INVERSE, LAST_INVERSE));
+    appendWords(sb, inverses(), 3, i -> "1/" + (i + FIRST_INVERSE));
+    sb.append("""
+          };
+
+          /** {@code ln(1 + j/256)} for {@code j = 0..255}, with 192 fractional bits (3 words per entry) */
+          static final long[] LOGARITHMS = logarithms();
+
+          private static long[] logarithms() {
+            return new long[] {
+        """);
+    appendWords(sb, logarithms(), 3, i -> "ln(1 + " + i + "/256)");
+    sb.append("""
+            };
+          }
+
+        }
+        """);
+    return sb.toString();
+  } // static String generateLogSource() {
 
   private static void appendWords(StringBuilder sb, long[] values, int perLine, java.util.function.IntFunction<String> comment) {
     for (int i = 0; i < values.length; i += perLine) {

@@ -434,6 +434,105 @@ public final class QuadMath {
   }
 
   /* ***********************************************************************************
+   ****** Logarithmic functions *******************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the natural logarithm of {@code x}, like {@link Math#log(double)}.
+   * The result is almost correctly rounded, the same way as that of {@link #exp(Quadruple)}:
+   * the error is less than {@code 0.5 + 1e-15} ulp.
+   * <p>
+   * If {@code x} is NaN or less than zero, the result is NaN; {@code log(Infinity)} is {@code Infinity};
+   * {@code log(±0)} is {@code -Infinity}; {@code log(1)} is {@code +0}.
+   * @param x a value
+   * @return a new instance with the natural logarithm of {@code x}
+   */
+  public static Quadruple log(Quadruple x) {
+    return Logarithms.log(new Quadruple(), x, Logarithms.NATURAL);
+  }
+
+  /**
+   * Returns the natural logarithm of {@code x}, almost correctly rounded, see {@link #log(Quadruple)}.
+   * @param x a value
+   * @return the natural logarithm of {@code x}
+   */
+  public static QuadValue log(QuadValue x) {
+    return new QuadValue(Logarithms.log(new Quadruple(), new Quadruple(x), Logarithms.NATURAL));
+  }
+
+  /**
+   * Returns the binary logarithm of {@code x}.
+   * The result is almost correctly rounded, the same way as that of {@link #exp(Quadruple)}:
+   * the error is less than {@code 0.5 + 1e-15} ulp.
+   * The logarithms of the exact powers of two, {@code 2^n}, are exactly {@code n}.
+   * <p>
+   * If {@code x} is NaN or less than zero, the result is NaN; {@code log2(Infinity)} is {@code Infinity};
+   * {@code log2(±0)} is {@code -Infinity}.
+   * @param x a value
+   * @return a new instance with the binary logarithm of {@code x}
+   */
+  public static Quadruple log2(Quadruple x) {
+    return Logarithms.log(new Quadruple(), x, Logarithms.BINARY);
+  }
+
+  /**
+   * Returns the binary logarithm of {@code x}, almost correctly rounded, see {@link #log2(Quadruple)}.
+   * @param x a value
+   * @return the binary logarithm of {@code x}
+   */
+  public static QuadValue log2(QuadValue x) {
+    return new QuadValue(Logarithms.log(new Quadruple(), new Quadruple(x), Logarithms.BINARY));
+  }
+
+  /**
+   * Returns the decimal logarithm of {@code x}, like {@link Math#log10(double)}.
+   * The result is almost correctly rounded, the same way as that of {@link #exp(Quadruple)}:
+   * the error is less than {@code 0.5 + 1e-15} ulp.
+   * The logarithms of the powers of ten that are exactly representable, {@code 10^n}, are exactly {@code n}.
+   * <p>
+   * If {@code x} is NaN or less than zero, the result is NaN; {@code log10(Infinity)} is {@code Infinity};
+   * {@code log10(±0)} is {@code -Infinity}.
+   * @param x a value
+   * @return a new instance with the decimal logarithm of {@code x}
+   */
+  public static Quadruple log10(Quadruple x) {
+    return Logarithms.log(new Quadruple(), x, Logarithms.DECIMAL);
+  }
+
+  /**
+   * Returns the decimal logarithm of {@code x}, almost correctly rounded, see {@link #log10(Quadruple)}.
+   * @param x a value
+   * @return the decimal logarithm of {@code x}
+   */
+  public static QuadValue log10(QuadValue x) {
+    return new QuadValue(Logarithms.log(new Quadruple(), new Quadruple(x), Logarithms.DECIMAL));
+  }
+
+  /**
+   * Returns the natural logarithm of {@code 1 + x}, like {@link Math#log1p(double)}; for small {@code x},
+   * it's much more accurate than {@code log(1 + x)}.
+   * The result is almost correctly rounded, the same way as that of {@link #exp(Quadruple)}:
+   * the error is less than {@code 0.5 + 1e-15} ulp.
+   * <p>
+   * If {@code x} is NaN or less than {@code -1}, the result is NaN; {@code log1p(-1)} is {@code -Infinity};
+   * {@code log1p(Infinity)} is {@code Infinity}; {@code log1p(±0)} is {@code ±0}.
+   * @param x a value
+   * @return a new instance with the natural logarithm of {@code 1 + x}
+   */
+  public static Quadruple log1p(Quadruple x) {
+    return Logarithms.log1p(new Quadruple(), x);
+  }
+
+  /**
+   * Returns the natural logarithm of {@code 1 + x}, almost correctly rounded, see {@link #log1p(Quadruple)}.
+   * @param x a value
+   * @return the natural logarithm of {@code 1 + x}
+   */
+  public static QuadValue log1p(QuadValue x) {
+    return new QuadValue(Logarithms.log1p(new Quadruple(), new Quadruple(x)));
+  }
+
+  /* ***********************************************************************************
    ****** Private methods: operate on the fields of the given instance and return it ***
    *********************************************************************************** */
 

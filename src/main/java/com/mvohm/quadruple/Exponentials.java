@@ -41,13 +41,6 @@ final class Exponentials {
 
   private Exponentials() {}
 
-  /** A value before the final rounding: {@code |words| * 2^lsbExponent} with the given sign */
-  record Wide(boolean negative, long[] words, long lsbExponent) {
-    Quadruple roundTo(Quadruple result) {
-      return round(result, negative, words, lsbExponent);
-    }
-  }
-
   /** {@code exp(x)} overflows for {@code x > ~1.4885e9} and underflows to zero for {@code x < ~-1.4885e9} */
   static final double EXP_LIMIT = 1.5e9;
   /** {@code expm1(x)} rounds to {@code -1} for {@code x} less than this ({@code exp(x) < 2^-144}) */

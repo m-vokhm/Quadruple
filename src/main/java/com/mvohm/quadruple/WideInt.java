@@ -33,6 +33,13 @@ final class WideInt {
 
   private WideInt() {}
 
+  /** A value before the final rounding: {@code |words| * 2^lsbExponent} with the given sign */
+  record Wide(boolean negative, long[] words, long lsbExponent) {
+    Quadruple roundTo(Quadruple result) {
+      return round(result, negative, words, lsbExponent);
+    }
+  }
+
   /** The exponent of the LSB of subnormal values */
   static final long MIN_LSB_EXPONENT  = 1L - EXPONENT_BIAS - 128;
   /** The biased exponent of infinity, as an unsigned value */
