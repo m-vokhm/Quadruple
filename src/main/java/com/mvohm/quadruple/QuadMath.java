@@ -291,6 +291,45 @@ public final class QuadMath {
   public static long getExponent(QuadValue x)   { return (x.exponent() & 0xFFFF_FFFFL) - EXPONENT_BIAS; }
 
   /* ***********************************************************************************
+   ****** Arithmetic ******************************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the fused multiply-add of the three arguments, {@code a * b + c}, computed as if with unlimited precision
+   * and then rounded once to the nearest {@code Quadruple} value, ties away from zero (as all the operations
+   * of {@code Quadruple} round their results), like {@link Math#fma(double, double, double)}.
+   * <p>
+   * Special cases:
+   * <ul>
+   *   <li>If any argument is NaN, the result is NaN.</li>
+   *   <li>If one of the first two arguments is infinite and the other one is zero, the result is NaN.</li>
+   *   <li>If the exact product of the first two arguments is infinite (one of them is infinite and the other is
+   *   neither zero nor NaN) and the third argument is an infinity of the opposite sign, the result is NaN.</li>
+   *   <li>If the exact result is zero, it's {@code -0} only if the product is {@code -0} and {@code c} is {@code -0};
+   *   an exact zero resulting from the cancellation of non-zero values is {@code +0}.</li>
+   * </ul>
+   * @param a the first factor
+   * @param b the second factor
+   * @param c the value to add to the product
+   * @return a new instance with the value of {@code a * b + c}, rounded once
+   */
+  public static Quadruple fma(Quadruple a, Quadruple b, Quadruple c) {
+    return FusedMultiplyAdd.fma(new Quadruple(), a, b, c);
+  }
+
+  /**
+   * Returns the fused multiply-add of the three arguments, {@code a * b + c}, rounded once,
+   * see {@link #fma(Quadruple, Quadruple, Quadruple)}.
+   * @param a the first factor
+   * @param b the second factor
+   * @param c the value to add to the product
+   * @return the value of {@code a * b + c}, rounded once
+   */
+  public static QuadValue fma(QuadValue a, QuadValue b, QuadValue c) {
+    return new QuadValue(FusedMultiplyAdd.fma(new Quadruple(), new Quadruple(a), new Quadruple(b), new Quadruple(c)));
+  }
+
+  /* ***********************************************************************************
    ****** Private methods: operate on the fields of the given instance and return it ***
    *********************************************************************************** */
 
