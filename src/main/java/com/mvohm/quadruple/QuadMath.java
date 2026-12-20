@@ -329,6 +329,54 @@ public final class QuadMath {
     return new QuadValue(FusedMultiplyAdd.fma(new Quadruple(), new Quadruple(a), new Quadruple(b), new Quadruple(c)));
   }
 
+  /**
+   * Returns {@code sqrt(x^2 + y^2)} without intermediate overflow or underflow, like {@link Math#hypot(double, double)}.
+   * The result is correctly rounded: it's the {@code Quadruple} value nearest to the exact value, the one farther
+   * from zero if the exact value is halfway between two of them (it's possible, e.g. for {@code hypot(3, 4)}
+   * scaled to have 130-bit significands).
+   * <p>
+   * If either argument is infinite, the result is positive infinity (even if the other one is NaN);
+   * otherwise, if either argument is NaN, the result is NaN.
+   * @param x a value
+   * @param y a value
+   * @return a new instance with the value of {@code sqrt(x^2 + y^2)}
+   */
+  public static Quadruple hypot(Quadruple x, Quadruple y) {
+    return Roots.hypot(new Quadruple(), x, y);
+  }
+
+  /**
+   * Returns {@code sqrt(x^2 + y^2)} without intermediate overflow or underflow, correctly rounded,
+   * see {@link #hypot(Quadruple, Quadruple)}.
+   * @param x a value
+   * @param y a value
+   * @return the value of {@code sqrt(x^2 + y^2)}
+   */
+  public static QuadValue hypot(QuadValue x, QuadValue y) {
+    return new QuadValue(Roots.hypot(new Quadruple(), new Quadruple(x), new Quadruple(y)));
+  }
+
+  /**
+   * Returns the cube root of the argument, like {@link Math#cbrt(double)}: {@code cbrt(-x) == -cbrt(x)}.
+   * The result is correctly rounded (the {@code Quadruple} value nearest to the exact cube root);
+   * the cube roots of exact cubes are exact.
+   * NaN, infinities and zeros are returned as they are.
+   * @param x a value
+   * @return a new instance with the cube root of {@code x}
+   */
+  public static Quadruple cbrt(Quadruple x) {
+    return Roots.cbrt(new Quadruple(), x);
+  }
+
+  /**
+   * Returns the cube root of the argument, correctly rounded, see {@link #cbrt(Quadruple)}.
+   * @param x a value
+   * @return the cube root of {@code x}
+   */
+  public static QuadValue cbrt(QuadValue x) {
+    return new QuadValue(Roots.cbrt(new Quadruple(), new Quadruple(x)));
+  }
+
   /* ***********************************************************************************
    ****** Private methods: operate on the fields of the given instance and return it ***
    *********************************************************************************** */

@@ -167,7 +167,7 @@ final class FusedMultiplyAdd {
   } // private static long[] place(long[] words, int n, long shift) {
 
   /** @return the 64 bits of the value of {@code n} words (least significant first) starting at the position {@code pos} */
-  private static long bitsAt(long[] words, int n, long pos) {
+  static long bitsAt(long[] words, int n, long pos) {
     if (pos >= 64L * n || pos <= -64)
       return 0;
     if (pos < 0)
