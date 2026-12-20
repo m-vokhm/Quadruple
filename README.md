@@ -2,11 +2,13 @@
 ## A 128-bit floating-point arithmetic for Java
 
 **Quadruple** is a Java library for quadruple-precision floating-point arithmetic
-(actually, a little more precise than the standard IEEE-754 quadruple). It consists of two classes:
+(actually, a little more precise than the standard IEEE-754 quadruple). It consists of three classes:
 
 - `Quadruple`, whose instances are mutable, which allows to perform long calculations without creating new objects;
 - `QuadValue`, its immutable counterpart, with the same range, precision and results
-  (see [Quadruple and QuadValue](#quadruple-and-quadvalue)).
+  (see [Quadruple and QuadValue](#quadruple-and-quadvalue));
+- `QuadMath`, mathematical functions of their values, such as `exp`, `log` and `pow`, like those of `java.lang.Math`
+  (see [Mathematical functions](#mathematical-functions)).
 
 An instance of either of them has a value that is internally represented as a sign,
 128 bits of the fractional part of the mantissa, and 32 bits of the exponent.
@@ -72,8 +74,32 @@ don't allocate memory. The classes can be used together, the arithmetic methods 
 The conversions between them are exact. The method `equals()` never considers instances of different classes equal,
 like `Integer` and `Long`; to compare their values, use `compareTo()`.
 
+#### Mathematical functions
+The class `QuadMath` contains static methods similar to those of `java.lang.Math`. Each of them has a version
+for `Quadruple` and a version for `QuadValue`, returns a new instance of the same type and doesn't change its arguments:
+
+       QuadValue rate = new QuadValue("0.05");
+       QuadValue growth = QuadMath.exp(rate.multiply(10));                   // e^0.5
+       Quadruple root = QuadMath.pow(new Quadruple(1.5), new Quadruple("0.25"));
+       System.out.println(growth + "\n" + root);
+       // prints 1.648721270700128146848650787814163571654e+00
+       //        1.106681919700321592408790273440331648554e+00
+
+- Constants: `E`, `PI`, `LN2`, `LN10`.
+- Rounding to integers: `floor`, `ceil`, `rint`, `round`; functions of the binary representation: `ulp`, `nextUp`,
+  `nextDown`, `nextAfter`, `copySign`, `scalb`, `getExponent`. They are exact.
+- `fma` (`a * b + c` with a single rounding), `hypot`, `cbrt`: correctly rounded, like the arithmetic operations.
+- `exp`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow`: almost correctly rounded. The result is the nearest value,
+  unless the exact value is closer than `1e-15` ulp to the midpoint between two adjacent values, in which case
+  it may be either of them (the internal computations are done with 192 bits, 256 for `pow`).
+  For an integer exponent, `pow` rounds exact results and midpoints correctly.
+
+The functions take from about 85 ns (`fma`) to 1 µs (the logarithms); `pow` takes about 3.4 µs,
+but only 140 ns for the exponents 2 and 3. These are rough measurements; the functions use arrays internally
+and may become faster in future versions.
+
 #### Getting Quadruple
-The library has no dependencies; its whole API is the classes `Quadruple` and `QuadValue`
+The library has no dependencies; its whole API is the classes `Quadruple`, `QuadValue` and `QuadMath`
 (package `com.mvohm.quadruple`). It requires Java 17 or later.
 The jar files (the library, its sources and its documentation) of each version
 can be downloaded from the [Releases](https://github.com/m-vokhm/Quadruple/releases) page.
@@ -187,6 +213,11 @@ section of the class documentation. Besides random data, the test data include t
 where an error is most likely: values close to the midpoints between adjacent representable values,
 subnormal values, extreme exponents, special values. All random data use fixed seeds,
 so that the tests are reproducible.
+
+The reference values of the transcendental functions of `QuadMath` are computed with `BigDecimal` with 200 digits.
+Besides the rounded results, the tests check the values before the final rounding: their error must be less
+than `2^-50` ulp (the measured errors are below `2^-53` ulp). The tests of the tables of constants used by these functions
+check them independently of the program that generated them.
 
 - The amount of random data can be scaled with the `test.volume` property,
   e.g. `mvn test -Dtest.volume=10` (10 times as much as by default).

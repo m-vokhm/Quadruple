@@ -3,6 +3,28 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.5.0 (2026-12)
+
+A new class, `QuadMath`, with mathematical functions of `Quadruple` and `QuadValue` values, like those of `java.lang.Math`.
+The existing methods of `Quadruple` and `QuadValue` and their speed are the same.
+
+- Each function has a version for `Quadruple` and a version for `QuadValue`; it returns a new instance of the same type
+  and doesn't change its arguments. The special values (NaN, infinities, -0) are treated the same way as by `Math`.
+- Constants: `E`, `PI`, `LN2`, `LN10` (`QuadValue`, correctly rounded).
+- Rounding to integers: `floor`, `ceil`, `rint` (ties to even), `round` (ties away from zero; unlike `Math.round`,
+  it returns a value of the same type, not a `long`).
+- Functions of the binary representation: `ulp`, `nextUp`, `nextDown`, `nextAfter`, `copySign`, `scalb`, `getExponent`
+  (it returns a `long`, like `unbiasedExponent()`).
+- Correctly rounded functions (to the nearest, ties away from zero, like the arithmetic): `fma(a, b, c)` (`a * b + c`
+  with a single rounding), `hypot(x, y)` (without intermediate overflow or underflow), `cbrt(x)`.
+- Almost correctly rounded functions: `exp`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow(x, y)` and `pow(x, long n)`.
+  The result is the nearest value, unless the exact value is closer than `1e-15` ulp to the midpoint between two
+  adjacent values, in which case it may be either of them; i.e. the error is less than `0.5 + 1e-15` ulp.
+  `log2(2^n)` and `log10(10^n)` are exactly `n`; for an integer exponent, `pow` finds exact results and midpoints
+  exactly and rounds them correctly.
+- The approximate times are: `fma` 85 ns, `hypot` 190 ns, `cbrt` 490 ns, `exp` 600 ns, `expm1` 850 ns, the logarithms 1 µs,
+  `pow` 3.4 µs, `pow(x, 2)` and `pow(x, 3)` 140 ns.
+
 ## 1.4.0 (2026-12)
 
 An immutable class, `QuadValue`; the existing methods of `Quadruple` and their speed are the same.
