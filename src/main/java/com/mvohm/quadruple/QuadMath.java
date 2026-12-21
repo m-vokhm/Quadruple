@@ -45,6 +45,12 @@ import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
  * the result is the nearest {@code Quadruple} value, unless the exact value is closer than {@code 1e-15} ulp
  * to the midpoint between two adjacent values, in which case it may be either of them
  * (for {@code pow} with an integer exponent, exact midpoints are rounded correctly).
+ * <p>
+ * The trigonometric functions ({@link #sin(Quadruple) sin}, {@link #cos(Quadruple) cos}, {@link #tan(Quadruple) tan})
+ * reduce the argument exactly for any {@code |x| < 2^1024}, like {@code Math}, and return NaN for greater ones.
+ * Since for {@code |x| >= 2^128} the ulp of {@code x} is greater than {@code pi/4}, their results for such arguments
+ * are meaningless; the checked versions ({@link #sinChecked(Quadruple) sinChecked} etc.) throw an
+ * {@code ArithmeticException} for them.
  *
  * @author M.Vokhmentsev
  * @see Quadruple
@@ -595,6 +601,158 @@ public final class QuadMath {
    */
   public static QuadValue pow(QuadValue x, long n) {
     return new QuadValue(Powers.pow(new Quadruple(), new Quadruple(x), new Quadruple(n)));
+  }
+
+  /* ***********************************************************************************
+   ****** Trigonometric functions *****************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the sine of {@code x}, like {@link Math#sin(double)}; the argument is in radians.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * The argument is reduced exactly for any {@code |x| < 2^1024}, i.e. for any value of {@code double}, the same way
+   * as {@code Math} does. For greater {@code |x|}, the result is NaN. Note that already for {@code |x| >= 2^128},
+   * the ulp of {@code x} is greater than {@code pi/4}, so that adjacent values of {@code x} give unrelated results;
+   * {@link #sinChecked(Quadruple)} throws an exception for such arguments.
+   * <p>
+   * If {@code x} is NaN or infinite, the result is NaN; {@code sin(±0)} is {@code ±0}.
+   * @param x an angle, in radians
+   * @return a new instance with the sine of {@code x}
+   */
+  public static Quadruple sin(Quadruple x) {
+    return Trigonometry.compute(new Quadruple(), x, Trigonometry.SIN, false);
+  }
+
+  /**
+   * Returns the sine of {@code x}, almost correctly rounded, see {@link #sin(Quadruple)}.
+   * @param x an angle, in radians
+   * @return the sine of {@code x}
+   */
+  public static QuadValue sin(QuadValue x) {
+    return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.SIN, false));
+  }
+
+  /**
+   * Returns the sine of {@code x}, the same as {@link #sin(Quadruple)}, but throws an {@code ArithmeticException}
+   * if {@code |x| >= 2^128}: for such arguments, the ulp of {@code x} is greater than {@code pi/4}, and the result,
+   * though defined mathematically for the exact value of {@code x}, is meaningless.
+   * @param x an angle, in radians
+   * @return a new instance with the sine of {@code x}
+   * @throws ArithmeticException if {@code |x| >= 2^128}
+   */
+  public static Quadruple sinChecked(Quadruple x) {
+    return Trigonometry.compute(new Quadruple(), x, Trigonometry.SIN, true);
+  }
+
+  /**
+   * Returns the sine of {@code x}, the same as {@link #sin(QuadValue)}, but throws an {@code ArithmeticException}
+   * if {@code |x| >= 2^128}, see {@link #sinChecked(Quadruple)}.
+   * @param x an angle, in radians
+   * @return the sine of {@code x}
+   * @throws ArithmeticException if {@code |x| >= 2^128}
+   */
+  public static QuadValue sinChecked(QuadValue x) {
+    return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.SIN, true));
+  }
+
+  /**
+   * Returns the cosine of {@code x}, like {@link Math#cos(double)}; the argument is in radians.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * The argument is reduced exactly for any {@code |x| < 2^1024}, i.e. for any value of {@code double}, the same way
+   * as {@code Math} does. For greater {@code |x|}, the result is NaN. Note that already for {@code |x| >= 2^128},
+   * the ulp of {@code x} is greater than {@code pi/4}, so that adjacent values of {@code x} give unrelated results;
+   * {@link #cosChecked(Quadruple)} throws an exception for such arguments.
+   * <p>
+   * If {@code x} is NaN or infinite, the result is NaN; {@code cos(±0)} is 1.
+   * @param x an angle, in radians
+   * @return a new instance with the cosine of {@code x}
+   */
+  public static Quadruple cos(Quadruple x) {
+    return Trigonometry.compute(new Quadruple(), x, Trigonometry.COS, false);
+  }
+
+  /**
+   * Returns the cosine of {@code x}, almost correctly rounded, see {@link #cos(Quadruple)}.
+   * @param x an angle, in radians
+   * @return the cosine of {@code x}
+   */
+  public static QuadValue cos(QuadValue x) {
+    return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.COS, false));
+  }
+
+  /**
+   * Returns the cosine of {@code x}, the same as {@link #cos(Quadruple)}, but throws an {@code ArithmeticException}
+   * if {@code |x| >= 2^128}: for such arguments, the ulp of {@code x} is greater than {@code pi/4}, and the result,
+   * though defined mathematically for the exact value of {@code x}, is meaningless.
+   * @param x an angle, in radians
+   * @return a new instance with the cosine of {@code x}
+   * @throws ArithmeticException if {@code |x| >= 2^128}
+   */
+  public static Quadruple cosChecked(Quadruple x) {
+    return Trigonometry.compute(new Quadruple(), x, Trigonometry.COS, true);
+  }
+
+  /**
+   * Returns the cosine of {@code x}, the same as {@link #cos(QuadValue)}, but throws an {@code ArithmeticException}
+   * if {@code |x| >= 2^128}, see {@link #cosChecked(Quadruple)}.
+   * @param x an angle, in radians
+   * @return the cosine of {@code x}
+   * @throws ArithmeticException if {@code |x| >= 2^128}
+   */
+  public static QuadValue cosChecked(QuadValue x) {
+    return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.COS, true));
+  }
+
+  /**
+   * Returns the tangent of {@code x}, like {@link Math#tan(double)}; the argument is in radians.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * The argument is reduced exactly for any {@code |x| < 2^1024}, i.e. for any value of {@code double}, the same way
+   * as {@code Math} does. For greater {@code |x|}, the result is NaN. Note that already for {@code |x| >= 2^128},
+   * the ulp of {@code x} is greater than {@code pi/4}, so that adjacent values of {@code x} give unrelated results;
+   * {@link #tanChecked(Quadruple)} throws an exception for such arguments.
+   * <p>
+   * If {@code x} is NaN or infinite, the result is NaN; {@code tan(±0)} is {@code ±0}.
+   * The result is never infinite: no {@code Quadruple} value is an odd multiple of {@code pi/2}.
+   * @param x an angle, in radians
+   * @return a new instance with the tangent of {@code x}
+   */
+  public static Quadruple tan(Quadruple x) {
+    return Trigonometry.compute(new Quadruple(), x, Trigonometry.TAN, false);
+  }
+
+  /**
+   * Returns the tangent of {@code x}, almost correctly rounded, see {@link #tan(Quadruple)}.
+   * @param x an angle, in radians
+   * @return the tangent of {@code x}
+   */
+  public static QuadValue tan(QuadValue x) {
+    return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.TAN, false));
+  }
+
+  /**
+   * Returns the tangent of {@code x}, the same as {@link #tan(Quadruple)}, but throws an {@code ArithmeticException}
+   * if {@code |x| >= 2^128}: for such arguments, the ulp of {@code x} is greater than {@code pi/4}, and the result,
+   * though defined mathematically for the exact value of {@code x}, is meaningless.
+   * @param x an angle, in radians
+   * @return a new instance with the tangent of {@code x}
+   * @throws ArithmeticException if {@code |x| >= 2^128}
+   */
+  public static Quadruple tanChecked(Quadruple x) {
+    return Trigonometry.compute(new Quadruple(), x, Trigonometry.TAN, true);
+  }
+
+  /**
+   * Returns the tangent of {@code x}, the same as {@link #tan(QuadValue)}, but throws an {@code ArithmeticException}
+   * if {@code |x| >= 2^128}, see {@link #tanChecked(Quadruple)}.
+   * @param x an angle, in radians
+   * @return the tangent of {@code x}
+   * @throws ArithmeticException if {@code |x| >= 2^128}
+   */
+  public static QuadValue tanChecked(QuadValue x) {
+    return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.TAN, true));
   }
 
   /* ***********************************************************************************

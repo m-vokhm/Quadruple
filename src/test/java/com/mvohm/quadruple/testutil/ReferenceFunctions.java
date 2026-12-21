@@ -229,6 +229,33 @@ public final class ReferenceFunctions {
     return new ReducedArgument(k.mod(BigInteger.valueOf(4)).intValue(), r);
   }
 
+  /** For {@code |x|} below {@code 2^TINY_TRIG_EXPONENT}, the trigonometric functions are computed by two terms of their series */
+  private static final long TINY_TRIG_EXPONENT = -200;
+  private static final MathContext SERIES_MC = new MathContext(260);
+
+  /** @return {@code {sin(x), cos(x), tan(x)}} for a finite non-zero {@code |x| < 2^1024} */
+  public static ExactValue[] sinCosTan(Quadruple x) {
+    final ExactValue ex = ExactValue.of(x);
+    if (ex.binaryExponent() < TINY_TRIG_EXPONENT) {          // sin x = x - x^3/6..., cos x = 1 - x^2/2..., tan x = x + x^3/3...:
+      final ExactValue d = ex.multiply(ExactValue.of(false, BigInteger.ONE, -800));   // only the side matters, the terms
+      return new ExactValue[] {ex.subtract(d), ONE.subtract(d.isNegative() ? d.negate() : d), ex.add(d)};       // are below 2^-270 ulp
+    }
+    final ReducedArgument reduced = reduceModHalfPi(x);
+    final BigDecimal r = reduced.r();
+    BigDecimal sin = BigDecimal.ZERO, cos = BigDecimal.ZERO, term = BigDecimal.ONE;
+    final BigDecimal limit = new BigDecimal("1e-280");
+    for (int n = 0; n < 4 || term.abs().compareTo(limit) > 0; n++) {   // |r| <= pi/4
+      final BigDecimal signed = (n & 2) == 0 ? term : term.negate();
+      if ((n & 1) == 0) cos = cos.add(signed, SERIES_MC);
+      else              sin = sin.add(signed, SERIES_MC);
+      term = term.multiply(r, SERIES_MC).divide(BigDecimal.valueOf(n + 1), SERIES_MC);
+    }
+    final int q = reduced.quadrant();
+    final BigDecimal sinX = q == 0 ? sin : q == 1 ? cos : q == 2 ? sin.negate() : cos.negate();
+    final BigDecimal cosX = q == 0 ? cos : q == 1 ? sin.negate() : q == 2 ? cos.negate() : sin;
+    return new ExactValue[] {toExact(sinX), toExact(cosX), toExact(sinX.divide(cosX, SERIES_MC))};
+  }
+
   /** @return the exact value of a finite {@code x} with a moderate exponent */
   private static BigDecimal exactBigDecimal(Quadruple x) {
     return ExactValue.of(x).toBigDecimal();
