@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
 
+import com.mvohm.quadruple.QuadMath;
 import com.mvohm.quadruple.Quadruple;
 
 /**
@@ -257,6 +258,83 @@ public final class ReferenceFunctions {
   }
 
   /** @return the exact value of a finite {@code x} with a moderate exponent */
+  private static final BigDecimal HALF_PI = PI.divide(BigDecimal.valueOf(2), TRIG_MC);
+  /** Added to or subtracted from a result to show only on which side of it the exact value is */
+  private static final BigDecimal NUDGE = new BigDecimal("1e-300");
+  /** For ratios (or arguments) below {@code 2^-TINY_RATIO}, atan and asin are close enough to their argument */
+  private static final long TINY_RATIO = 300;
+
+  /** @return {@code pi} with 600 digits */
+  public static BigDecimal pi() {
+    return PI;
+  }
+
+  /** @return {@code atan(x)} for a finite non-zero {@code x} */
+  public static ExactValue atan(Quadruple x) {
+    return atan2(x, new Quadruple(1));
+  }
+
+  /** @return {@code asin(x)} for a non-zero {@code |x| < 1} */
+  public static ExactValue asin(Quadruple x) {
+    final ExactValue ex = ExactValue.of(x);
+    if (ex.binaryExponent() < -TINY_RATIO)                    // x + x^3/6: only the side matters
+      return ex.add(ex.multiply(ExactValue.of(false, BigInteger.ONE, -800)));
+    return toExact(asinBig(exactBigDecimal(x)));
+  }
+
+  /** @return {@code acos(x)} for a non-zero {@code |x| < 1} */
+  public static ExactValue acos(Quadruple x) {
+    if (ExactValue.of(x).binaryExponent() < -TINY_RATIO)       // pi/2 - x
+      return toExact(x.isNegative() ? HALF_PI.add(NUDGE) : HALF_PI.subtract(NUDGE));
+    return toExact(HALF_PI.subtract(asinBig(exactBigDecimal(x)), TRIG_MC));
+  }
+
+  /** @return {@code atan2(y, x)} for finite non-zero {@code y} and {@code x} */
+  public static ExactValue atan2(Quadruple y, Quadruple x) {
+    final ExactValue ey = ExactValue.of(y), ex = ExactValue.of(x);
+    final long e = ey.binaryExponent() - ex.binaryExponent();
+    final BigDecimal pi = y.isNegative() ? PI.negate() : PI, halfPi = y.isNegative() ? HALF_PI.negate() : HALF_PI;
+    final BigDecimal nudge = y.isNegative() == x.isNegative() ? NUDGE.negate() : NUDGE;    // -y/x
+    if (e < -TINY_RATIO) {                                     // atan(y/x) = y/x - (y/x)^3/3, or pi - |y/x| with the sign of y
+      if (x.isNegative())
+        return toExact(y.isNegative() ? PI.negate().add(NUDGE) : PI.subtract(NUDGE));
+      final ExactValue q = ey.divide(ex);                      // Inexact values are not near a midpoint, only the side matters
+      return q.isExact() ? q.subtract(q.multiply(ExactValue.of(false, BigInteger.ONE, -800))) : q;
+    }
+    if (e > TINY_RATIO)                                        // ±pi/2 - x/y
+      return toExact(halfPi.add(nudge));
+    final long shift = -ex.binaryExponent();                   // Up to 2^31 + 126 for subnormal x: scaled in two steps
+    final BigDecimal ratio = exactBigDecimal(scaled(y, shift)).divide(exactBigDecimal(scaled(x, shift)), TRIG_MC);
+    final BigDecimal angle = atanBig(ratio);
+    return toExact(x.isNegative() ? angle.add(pi, TRIG_MC) : angle);
+  }
+
+  private static Quadruple scaled(Quadruple q, long shift) {
+    return QuadMath.scalb(QuadMath.scalb(q, (int)(shift / 2)), (int)(shift - shift / 2));
+  }
+
+  /** @return {@code asin(x)} for {@code |x| < 1}, as {@code atan(x / sqrt(1 - x^2))}; {@code 1 - x^2} is exact */
+  private static BigDecimal asinBig(BigDecimal x) {
+    return atanBig(x.divide(BigDecimal.ONE.subtract(x.multiply(x)).sqrt(TRIG_MC), TRIG_MC));
+  }
+
+  /** @return {@code atan(v)}: Taylor's series after halving the argument 4 times, {@code atan v = 2 atan(v / (1 + sqrt(1 + v^2)))} */
+  private static BigDecimal atanBig(BigDecimal v) {
+    if (v.abs().compareTo(BigDecimal.ONE) > 0)
+      return (v.signum() > 0 ? HALF_PI : HALF_PI.negate()).subtract(atanBig(BigDecimal.ONE.divide(v, TRIG_MC)), TRIG_MC);
+    BigDecimal x = v;
+    for (int i = 0; i < 4; i++)
+      x = x.divide(BigDecimal.ONE.add(BigDecimal.ONE.add(x.multiply(x, SERIES_MC)).sqrt(SERIES_MC)), SERIES_MC);
+    final BigDecimal x2 = x.multiply(x, SERIES_MC), limit = x.abs().movePointLeft(270);
+    BigDecimal sum = BigDecimal.ZERO, power = x;
+    for (int k = 1; power.abs().compareTo(limit) > 0; k += 2) {
+      final BigDecimal term = power.divide(BigDecimal.valueOf(k), SERIES_MC);
+      sum = (k & 2) == 0 ? sum.add(term, SERIES_MC) : sum.subtract(term, SERIES_MC);
+      power = power.multiply(x2, SERIES_MC);
+    }
+    return sum.multiply(BigDecimal.valueOf(16));
+  }
+
   private static BigDecimal exactBigDecimal(Quadruple x) {
     return ExactValue.of(x).toBigDecimal();
   }

@@ -162,7 +162,7 @@ final class Trigonometry {
   }
 
   /** @return {@code 1 - u * series}, 4 words with 192 fractional bits */
-  private static long[] oneMinus(long[] u, long[] series) {
+  static long[] oneMinus(long[] u, long[] series) {
     final long[] result = {0, 0, 0, 1};
     subtractFrom(result, multiplyFractions(u, series));
     return result;
@@ -173,33 +173,13 @@ final class Trigonometry {
   }
 
   /** @return {@code a * b} (truncated) for 192-bit fractions */
-  private static long[] multiplyFractions(long[] a, long[] b) {
+  static long[] multiplyFractions(long[] a, long[] b) {
     return words(multiply(a, b), 3, 3);
   }
 
   /** @return {@code count} words of the product from {@code offset} (the product shifted right by {@code 64 * offset} bits) */
   private static long[] upper(long[] product, int offset, int count) {
     return words(product, offset, count);
-  }
-
-  /**
-   * @return {@code a / b} (with the given sign) before the rounding, for positive {@code a} and {@code b};
-   * the relative error is less than {@code 2^-200}
-   */
-  private static Wide divide(Wide a, Wide b, boolean negative) {
-    final int topA = bitLength(a.words()) - 1, topB = bitLength(b.words()) - 1;
-    final long[] na = shifted(a.words(), 255 - topA, 4);      // a = na * 2^(a.lsb + topA - 255), na in [2^255, 2^256)
-    final long[] nb = shifted(b.words(), 255 - topB, 4);      // the same for b
-    final double estimate = 1 / ((nb[3] >>> 11) * 0x1p-52);   // 1 / (nb / 2^255), in (0.5, 1]
-    long[] y = shifted(new long[] {(long)(estimate * 0x1p62)}, 256 - 62, 5);  // y * 2^256
-    for (int i = 0; i < 2; i++) {                             // y = y (2 - b y): 53 -> 106 -> 212 bits
-      final long[] by = shifted(multiply(nb, y), -255, 5);    // b y * 2^256
-      final long[] t = {0, 0, 0, 0, 2};
-      subtractFrom(t, by);
-      y = shifted(multiply(y, t), -256, 5);
-    }
-    // a = na * 2^La, b = (nb / 2^255) * 2^(255 + Lb), a / b = na * (y / 2^256) * 2^(La - 255 - Lb)
-    return new Wide(negative, multiply(na, y), a.lsbExponent() + topA - 255 - 256 - 255 - (b.lsbExponent() + topB - 255));
   }
 
   /** @return {@code k} modulo 4 and {@code r} such that {@code x = k pi/2 + r}, for a finite {@code |x| < 2^1024} */

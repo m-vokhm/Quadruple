@@ -234,6 +234,43 @@ final class WideInt {
     return 0;
   }
 
+  /**
+   * @return {@code a / b} (with the given sign) before the rounding, for positive {@code a} and {@code b};
+   * the relative error is less than {@code 2^-200}
+   */
+  static Wide divide(Wide a, Wide b, boolean negative) {
+    final int topA = bitLength(a.words()) - 1, topB = bitLength(b.words()) - 1;
+    final long[] na = shifted(a.words(), 255 - topA, 4);      // a = na * 2^(a.lsb + topA - 255), na in [2^255, 2^256)
+    final long[] nb = shifted(b.words(), 255 - topB, 4);      // the same for b
+    final double estimate = 1 / ((nb[3] >>> 11) * 0x1p-52);   // 1 / (nb / 2^255), in (0.5, 1]
+    long[] y = shifted(new long[] {(long)(estimate * 0x1p62)}, 256 - 62, 5);  // y * 2^256
+    for (int i = 0; i < 2; i++) {                             // y = y (2 - b y): 53 -> 106 -> 212 bits
+      final long[] by = shifted(multiply(nb, y), -255, 5);    // b y * 2^256
+      final long[] t = {0, 0, 0, 0, 2};
+      subtractFrom(t, by);
+      y = shifted(multiply(y, t), -256, 5);
+    }
+    // a = na * 2^La, b = (nb / 2^255) * 2^(255 + Lb), a / b = na * (y / 2^256) * 2^(La - 255 - Lb)
+    return new Wide(negative, multiply(na, y), a.lsbExponent() + topA - 255 - 256 - 255 - (b.lsbExponent() + topB - 255));
+  }
+
+  /** @return {@code sqrt(a)} before the rounding, for a positive {@code a}; the relative error is less than {@code 2^-200} */
+  static Wide sqrt(Wide a) {
+    final int top = bitLength(a.words()) - 1;
+    long k = a.lsbExponent() + top;                           // a = m * 2^k, m in [1, 2)
+    final long[] m = shifted(a.words(), 256 - top + (k & 1), 5);         // m * 2^256, or 2m if k is odd, in [1, 4)
+    k -= k & 1;
+    final double estimate = 1 / Math.sqrt(m[4] + (m[3] >>> 11) * 0x1p-53);   // 1 / sqrt(m), in (0.5, 1]
+    long[] y = shifted(new long[] {(long)(estimate * 0x1p62)}, 256 - 62, 5);  // y * 2^256
+    for (int i = 0; i < 2; i++) {                             // y = y (3 - m y^2) / 2: 53 -> 106 -> 212 bits
+      final long[] y2 = shifted(multiply(y, y), -256, 5);
+      final long[] t = {0, 0, 0, 0, 3};
+      subtractFrom(t, shifted(multiply(m, y2), -256, 5));
+      y = shifted(multiply(y, t), -257, 5);
+    }
+    return new Wide(false, multiply(m, y), k / 2 - 512);     // sqrt(a) = m / sqrt(m) * 2^(k/2)
+  }
+
   /** @return the number of significant bits of the value, 0 for 0 */
   static int bitLength(long[] x) {
     for (int j = x.length - 1; j >= 0; j--)

@@ -41,7 +41,8 @@ import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
  * {@link #fma(Quadruple, Quadruple, Quadruple) fma}, {@link #hypot(Quadruple, Quadruple) hypot},
  * {@link #cbrt(Quadruple) cbrt} and the constants are exact or correctly rounded (to the nearest, ties away from zero).
  * The transcendental functions ({@link #exp(Quadruple) exp}, {@link #log(Quadruple) log},
- * {@link #pow(Quadruple, Quadruple) pow}, etc.) are almost correctly rounded:
+ * {@link #pow(Quadruple, Quadruple) pow}, {@link #sin(Quadruple) sin}, {@link #atan(Quadruple) atan}, etc.)
+ * are almost correctly rounded:
  * the result is the nearest {@code Quadruple} value, unless the exact value is closer than {@code 1e-15} ulp
  * to the midpoint between two adjacent values, in which case it may be either of them
  * (for {@code pow} with an integer exponent, exact midpoints are rounded correctly).
@@ -753,6 +754,98 @@ public final class QuadMath {
    */
   public static QuadValue tanChecked(QuadValue x) {
     return new QuadValue(Trigonometry.compute(new Quadruple(), new Quadruple(x), Trigonometry.TAN, true));
+  }
+
+  /* ***********************************************************************************
+   ****** Inverse trigonometric functions *********************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the arc sine of {@code x}, like {@link Math#asin(double)}, in the range from {@code -pi/2} to {@code pi/2}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN or {@code |x| > 1}, the result is NaN; {@code asin(±0)} is {@code ±0}.
+   * @param x the argument
+   * @return a new instance with the arc sine of {@code x}
+   */
+  public static Quadruple asin(Quadruple x) {
+    return InverseTrigonometry.compute(new Quadruple(), x, InverseTrigonometry.ASIN);
+  }
+
+  /**
+   * Returns the arc sine of {@code x}, almost correctly rounded, see {@link #asin(Quadruple)}.
+   * @param x the argument
+   * @return the arc sine of {@code x}
+   */
+  public static QuadValue asin(QuadValue x) {
+    return new QuadValue(InverseTrigonometry.compute(new Quadruple(), new Quadruple(x), InverseTrigonometry.ASIN));
+  }
+
+  /**
+   * Returns the arc cosine of {@code x}, like {@link Math#acos(double)}, in the range from 0 to {@code pi}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN or {@code |x| > 1}, the result is NaN; {@code acos(1)} is {@code +0}.
+   * @param x the argument
+   * @return a new instance with the arc cosine of {@code x}
+   */
+  public static Quadruple acos(Quadruple x) {
+    return InverseTrigonometry.compute(new Quadruple(), x, InverseTrigonometry.ACOS);
+  }
+
+  /**
+   * Returns the arc cosine of {@code x}, almost correctly rounded, see {@link #acos(Quadruple)}.
+   * @param x the argument
+   * @return the arc cosine of {@code x}
+   */
+  public static QuadValue acos(QuadValue x) {
+    return new QuadValue(InverseTrigonometry.compute(new Quadruple(), new Quadruple(x), InverseTrigonometry.ACOS));
+  }
+
+  /**
+   * Returns the arc tangent of {@code x}, like {@link Math#atan(double)}, in the range from {@code -pi/2} to {@code pi/2}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN, the result is NaN; {@code atan(±0)} is {@code ±0}, {@code atan(±infinity)} is {@code ±pi/2}.
+   * @param x the argument
+   * @return a new instance with the arc tangent of {@code x}
+   */
+  public static Quadruple atan(Quadruple x) {
+    return InverseTrigonometry.compute(new Quadruple(), x, InverseTrigonometry.ATAN);
+  }
+
+  /**
+   * Returns the arc tangent of {@code x}, almost correctly rounded, see {@link #atan(Quadruple)}.
+   * @param x the argument
+   * @return the arc tangent of {@code x}
+   */
+  public static QuadValue atan(QuadValue x) {
+    return new QuadValue(InverseTrigonometry.compute(new Quadruple(), new Quadruple(x), InverseTrigonometry.ATAN));
+  }
+
+  /**
+   * Returns the angle {@code theta} of the point {@code (x, y)} in polar coordinates, like {@link Math#atan2(double, double)},
+   * in the range from {@code -pi} to {@code pi}; for {@code x > 0}, it equals {@code atan(y/x)}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * The special cases (NaN, zeros of both signs, infinities) are the same as for {@code Math.atan2}.
+   * @param y the ordinate
+   * @param x the abscissa
+   * @return a new instance with the angle
+   */
+  public static Quadruple atan2(Quadruple y, Quadruple x) {
+    return InverseTrigonometry.atan2(new Quadruple(), y, x);
+  }
+
+  /**
+   * Returns the angle {@code theta} of the point {@code (x, y)} in polar coordinates, almost correctly rounded,
+   * see {@link #atan2(Quadruple, Quadruple)}.
+   * @param y the ordinate
+   * @param x the abscissa
+   * @return the angle
+   */
+  public static QuadValue atan2(QuadValue y, QuadValue x) {
+    return new QuadValue(InverseTrigonometry.atan2(new Quadruple(), new Quadruple(y), new Quadruple(x)));
   }
 
   /* ***********************************************************************************

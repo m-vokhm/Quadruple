@@ -72,6 +72,30 @@ public class TrigTablesTest {
    * The reduced argument is at least {@code 2^-141}; to know it with 200 significant bits, the fractional part of
    * {@code x * 2/pi} is needed down to {@code 2^-341}, i.e. the bits of {@code 2/pi} down to {@code 2^-(1023 + 1 + 341)}.
    */
+  /** Checks {@code atan(j/128)} by Taylor's series after halving the argument 3 times: {@code atan x = 2 atan(x / (1 + sqrt(1 + x^2)))} */
+  @Test
+  void arctangentsShouldBeCorrectlyRounded() {
+    final MathContext mc = new MathContext(130);
+    final BigDecimal scale = new BigDecimal(BigInteger.ONE.shiftLeft(FRACTION_BITS));
+    for (int j = 0; j <= TrigTables.LAST_ARCTANGENT; j++) {
+      BigDecimal x = BigDecimal.valueOf(j).divide(BigDecimal.valueOf(128));
+      for (int i = 0; i < 3; i++)
+        x = x.divide(BigDecimal.ONE.add(BigDecimal.ONE.add(x.multiply(x)).sqrt(mc)), mc);
+      final BigDecimal x2 = x.multiply(x, mc);
+      BigDecimal atan = BigDecimal.ZERO, power = x;
+      for (int k = 1; k < 400; k += 2) {
+        final BigDecimal term = power.divide(BigDecimal.valueOf(k), mc);
+        atan = (k & 2) == 0 ? atan.add(term, mc) : atan.subtract(term, mc);
+        power = power.multiply(x2, mc);
+      }
+      final BigDecimal t = new BigDecimal(value(TrigTables.ARCTANGENTS, j, 3));
+      assertThat(t.subtract(atan.multiply(BigDecimal.valueOf(8)).multiply(scale, mc)).abs()).as("atan(%d/128)", j)
+        .isLessThan(new BigDecimal("0.5"));
+    }
+    assertThat(new BigDecimal(value(TrigTables.ARCTANGENTS, 128, 3)).multiply(BigDecimal.valueOf(4)).divide(scale, mc)
+               .subtract(PI).abs()).as("4 atan(1) = pi").isLessThan(new BigDecimal("1e-57"));
+  }
+
   @Test
   void twoOverPiShouldBeLongEnoughForTheWorstCases() {
     final double worst = ReductionWorstCases.minimumLog2Distance();

@@ -23,13 +23,15 @@ import java.nio.file.Paths;
  *   <li>{@code PI_OVER_2}: {@code round(pi/2 * 2^256)}, 5 words;</li>
  *   <li>{@code SINES}: {@code round(sin(j/128) * 2^192)}, {@code j = 0..LAST_ENTRY}, 3 words per entry;</li>
  *   <li>{@code COSINES}: {@code round(cos(j/128) * 2^192)}, {@code j = 0..LAST_ENTRY}, 4 words per entry
- *       (the last one is the integer part, 1 only for {@code j = 0}).</li>
+ *       (the last one is the integer part, 1 only for {@code j = 0});</li>
+ *   <li>{@code ARCTANGENTS}: {@code round(atan(j/128) * 2^192)}, {@code j = 0..128}, 3 words per entry.</li>
  * </ul>
  * {@code LAST_ENTRY = 101 = round(128 * pi/4)}, so that any {@code |r| <= pi/4} is within {@code 1/256} of an entry.
  * <p>
  * {@code pi} is computed with integers by Machin's formula, {@code pi/4 = 4 atan(1/5) - atan(1/239)}, with a guard
  * of 64 bits, which must not look like a boundary of the truncation or rounding. {@code sin(j/128)} and {@code cos(j/128)}
- * are computed with 130 decimal digits as the powers of {@code exp(i/128)} (rotations by the angle {@code 1/128}).
+ * are computed with 130 decimal digits as the powers of {@code exp(i/128)} (rotations by the angle {@code 1/128}),
+ * {@code atan(j/128)} by Euler's series {@code atan x = sum(2^2n (n!)^2 / (2n+1)! * x^(2n+1) / (1 + x^2)^(n+1))}.
  * {@code TrigTablesTest} checks the values by other formulas.
  *
  * <p>Usage (from the project root, after {@code mvn test-compile}):
@@ -41,6 +43,8 @@ public final class TrigTablesGenerator {
 
   public static final int TWO_OVER_PI_WORDS = 24;
   public static final int LAST_ENTRY = 101;
+  /** The last {@code j} of {@code ARCTANGENTS} */
+  public static final int LAST_ARCTANGENT = 128;
   /** The number of fractional bits of {@code SINES} and {@code COSINES} */
   public static final int FRACTION_BITS = 192;
   private static final int GUARD = 64;
@@ -84,6 +88,22 @@ public final class TrigTablesGenerator {
     final BigDecimal[][] values = rotations();
     for (int j = 0; j <= LAST_ENTRY; j++)
       System.arraycopy(words(rounded(values[j][0], "cos(" + j + "/128)"), 4), 0, table, 4 * j, 4);
+    return table;
+  }
+
+  /** @return {@code round(atan(j/128) * 2^192)}, {@code j = 0..LAST_ARCTANGENT}, 3 words per entry */
+  public static long[] arctangents() {
+    final long[] table = new long[(LAST_ARCTANGENT + 1) * 3];
+    for (int j = 0; j <= LAST_ARCTANGENT; j++) {
+      final BigDecimal x = BigDecimal.valueOf(j).divide(BigDecimal.valueOf(128));
+      final BigDecimal x2 = x.multiply(x), ratio = x2.divide(BigDecimal.ONE.add(x2), MC);   // x^2 / (1 + x^2) <= 1/2
+      BigDecimal term = x.divide(BigDecimal.ONE.add(x2), MC), sum = BigDecimal.ZERO;
+      for (int n = 1; term.signum() != 0 && term.compareTo(new BigDecimal("1e-140")) > 0; n++) {
+        sum = sum.add(term, MC);
+        term = term.multiply(ratio, MC).multiply(BigDecimal.valueOf(2 * n)).divide(BigDecimal.valueOf(2 * n + 1), MC);
+      }
+      System.arraycopy(words(rounded(sum, "atan(" + j + "/128)"), 3), 0, table, 3 * j, 3);
+    }
     return table;
   }
 
@@ -194,6 +214,16 @@ public final class TrigTablesGenerator {
           static final long[] COSINES = {
         """);
     appendWords(sb, cosines(), 4, i -> "cos(" + i + "/128)");
+    sb.append("""
+          };
+
+          /** The last {@code j} of {@link #ARCTANGENTS} */
+          static final int LAST_ARCTANGENT = %d;
+
+          /** {@code atan(j/128)} for {@code j = 0..LAST_ARCTANGENT}, with 192 fractional bits (3 words per entry), rounded */
+          static final long[] ARCTANGENTS = {
+        """.formatted(LAST_ARCTANGENT));
+    appendWords(sb, arctangents(), 3, i -> "atan(" + i + "/128)");
     sb.append("""
           };
 
