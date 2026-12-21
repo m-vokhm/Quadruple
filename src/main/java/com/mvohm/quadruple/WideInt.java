@@ -20,7 +20,10 @@ package com.mvohm.quadruple;
 
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
+import static com.mvohm.quadruple.UnsignedOps.branchlessBorrow;
+import static com.mvohm.quadruple.UnsignedOps.branchlessBorrowOfSmall;
 import static com.mvohm.quadruple.UnsignedOps.branchlessCarry;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarryOfSmall;
 import static com.mvohm.quadruple.UnsignedOps.unsignedMultiplyHigh;
 
 /**
@@ -215,6 +218,114 @@ final class WideInt {
     t = w2 + s;     hi += branchlessCarry(w2, s, t);      w2 = t;
     return new long[] {w2, hi};
   } // private static long[] multiply2x2Upper(long[] a, long[] b) {
+
+  /** For {@link #series(long[], long[], int, int, int, int, boolean, int)}: no steps with 128 fractional bits */
+  static final int NO_NARROW_STEPS = Integer.MAX_VALUE;
+
+  /**
+   * Computes a series by Horner's scheme: {@code c(first) -+ x (c(first + step) -+ x (... -+ x c(last)))},
+   * i.e. {@code sum((-+x)^k c(first + k * step))}, with fractions of {@code w = x.length} words (3 or 4);
+   * each product is truncated to {@code w} words, as with {@link #multiplyFractions(long[], long[])}.
+   * <p>
+   * For 3 words, the computation is unrolled, in local variables, without arrays and without branches on the carries.
+   * The steps with {@code n >= narrowFrom} (the first of them gives {@code c(last)}) may be computed with 128 fractional
+   * bits (the upper 2 words of {@code x} and of the coefficients): the errors of such steps, less than {@code 2^-127},
+   * are multiplied by the powers of {@code x} in the result.
+   *
+   * @param x the variable, {@code w} words
+   * @param table the coefficients, {@code w} words each, {@code c(n)} at the index {@code w * (n - tableFirst)}
+   * @param tableFirst the {@code n} of the first entry of {@code table}
+   * @param first the {@code n} of the first (the greatest) term
+   * @param last the {@code n} of the last term, {@code last = first + k * step}
+   * @param step the difference of {@code n} of the adjacent terms
+   * @param subtract if true, the terms alternate ({@code -x}), otherwise all are added
+   * @param narrowFrom the least {@code n} of the steps with 128 fractional bits ({@code w = 3} only),
+   *        or {@link #NO_NARROW_STEPS}
+   * @return the sum, {@code w} words (modulo {@code 2^(64 w)}; the partial sums are expected to be positive)
+   */
+  static long[] series(long[] x, long[] table, int tableFirst, int first, int last, int step,
+                       boolean subtract, int narrowFrom) {
+    if (x.length != 3)
+      return seriesWithArrays(x, table, tableFirst, first, last, step, subtract);
+    final long x0 = x[0], x1 = x[1], x2 = x[2];
+    long lo, hi, s, t, w1, w2, w3, w4, s0, s1, s2;
+    int n = last, i = 3 * (last - tableFirst);
+    if (n >= narrowFrom) {                                     // The steps with 128 bits: (s1, s2) and (x1, x2)
+      s1 = table[i + 1];
+      s2 = table[i + 2];
+      while ((n -= step) >= narrowFrom) {
+        // (p1, p2) = the upper 2 words of (x1, x2) * (s1, s2), as in multiply2x2Upper
+        hi = unsignedMultiplyHigh(x1, s1);
+        lo = x1 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s2) + branchlessCarry(lo, hi, s);  w1 = s;
+        w2 = hi;
+        lo = x2 * s1;   hi = unsignedMultiplyHigh(x2, s1);
+        t = w1 + lo;    hi += branchlessCarry(w1, lo, t);
+        lo = x2 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s2) + branchlessCarry(lo, hi, s);
+        t = w2 + s;     hi += branchlessCarry(w2, s, t);
+        final long p1 = t, p2 = hi;
+        i = 3 * (n - tableFirst);
+        final long c1 = table[i + 1], c2 = table[i + 2];
+        if (subtract) {                                        // (s1, s2) = (c1, c2) - (p1, p2)
+          s1 = c1 - p1;   s2 = c2 - p2 - branchlessBorrow(c1, p1, s1);
+        } else {
+          s1 = c1 + p1;   s2 = c2 + p2 + branchlessCarry(c1, p1, s1);
+        }
+      }
+      s0 = 0;
+    } else {
+      s0 = table[i];
+      s1 = table[i + 1];
+      s2 = table[i + 2];
+      n -= step;
+    }
+    for (; n >= first; n -= step) {                            // The steps with 192 bits
+      // (p0, p1, p2) = the upper 3 words of (x0, x1, x2) * (s0, s1, s2), as in multiply3x3
+      hi = unsignedMultiplyHigh(x0, s0);
+      lo = x0 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x0, s1) + branchlessCarry(lo, hi, s);  w1 = s;
+      lo = x0 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x0, s2) + branchlessCarry(lo, hi, s);  w2 = s;
+      w3 = hi;
+      lo = x1 * s0;   hi = unsignedMultiplyHigh(x1, s0);
+      t = w1 + lo;    hi += branchlessCarry(w1, lo, t);
+      lo = x1 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s1) + branchlessCarry(lo, hi, s);
+      t = w2 + s;     hi += branchlessCarry(w2, s, t);      w2 = t;
+      lo = x1 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s2) + branchlessCarry(lo, hi, s);
+      t = w3 + s;     hi += branchlessCarry(w3, s, t);      w3 = t;
+      w4 = hi;
+      lo = x2 * s0;   hi = unsignedMultiplyHigh(x2, s0);
+      t = w2 + lo;    hi += branchlessCarry(w2, lo, t);
+      lo = x2 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s1) + branchlessCarry(lo, hi, s);
+      t = w3 + s;     hi += branchlessCarry(w3, s, t);      w3 = t;
+      lo = x2 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s2) + branchlessCarry(lo, hi, s);
+      t = w4 + s;     hi += branchlessCarry(w4, s, t);      w4 = t;
+      final long p0 = w3, p1 = w4, p2 = hi;
+      i = 3 * (n - tableFirst);
+      final long c0 = table[i], c1 = table[i + 1], c2 = table[i + 2];
+      if (subtract) {                                          // (s0, s1, s2) = (c0, c1, c2) - (p0, p1, p2)
+        s0 = c0 - p0;   long b = branchlessBorrow(c0, p0, s0);
+        t = c1 - p1;    s1 = t - b;   b = branchlessBorrow(c1, p1, t) + branchlessBorrowOfSmall(t, s1);
+        s2 = c2 - p2 - b;
+      } else {
+        s0 = c0 + p0;   long c = branchlessCarry(c0, p0, s0);
+        t = c1 + p1;    s1 = t + c;   c = branchlessCarry(c1, p1, t) + branchlessCarryOfSmall(t, s1);
+        s2 = c2 + p2 + c;
+      }
+    }
+    return new long[] {s0, s1, s2};
+  } // static long[] series(long[] x, long[] table, int tableFirst, int first, int last, int step, ...
+
+  /** The same as {@link #series(long[], long[], int, int, int, int, boolean, int)}, for any width, with arrays */
+  private static long[] seriesWithArrays(long[] x, long[] table, int tableFirst, int first, int last, int step,
+                                         boolean subtract) {
+    final int w = x.length;
+    long[] sum = words(table, w * (last - tableFirst), w);
+    for (int n = last - step; n >= first; n -= step) {
+      final long[] term = words(multiply(x, sum), w, w);
+      sum = words(table, w * (n - tableFirst), w);
+      if (subtract) subtractFrom(sum, term);
+      else          addTo(sum, term);
+    }
+    return sum;
+  }
 
   /**
    * @return the product of 3-word values: all 6 words, or the upper 3 of them if {@code upper};

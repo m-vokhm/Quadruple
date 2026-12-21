@@ -248,20 +248,8 @@ final class Logarithms {
    * for {@code |r| < 1/128} (here {@code r = -t}), by Horner's scheme; all partial sums are positive
    */
   private static long[] series(long[] r, boolean negative, int lastTerm) {
-    final int w = r.length;
-    long[] sum = inverse(lastTerm, w);
-    for (int i = lastTerm - 1; i >= FIRST_INVERSE; i--) {
-      final long[] term = upperHalf(multiply(r, sum), w);
-      sum = inverse(i, w);
-      if (negative) subtractFrom(sum, term);
-      else          addTo(sum, term);
-    }
-    return sum;
-  }
-
-  /** @return {@code 1/i} with {@code 64 * w} fractional bits */
-  private static long[] inverse(int i, int w) {
-    return w == 3 ? WideInt.words(INVERSES, 3 * (i - FIRST_INVERSE), 3) : WideInt.words(INVERSES_WIDE, 4 * (i - FIRST_INVERSE), 4);
+    return WideInt.series(r, r.length == 3 ? INVERSES : INVERSES_WIDE, FIRST_INVERSE,
+                          FIRST_INVERSE, lastTerm, 1, negative, WideInt.NO_NARROW_STEPS);
   }
 
   /** @return words {@code w..2w-1} of the product (the fractional product truncated to {@code w} words) */

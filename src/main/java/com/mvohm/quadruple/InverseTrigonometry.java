@@ -168,17 +168,7 @@ final class InverseTrigonometry {
 
   /** @return {@code A(u) = sum((-u)^k / (2k + 3))}, {@code 2k + 3 <= last}, 192 fractional bits, by Horner's scheme */
   private static long[] series(long[] u, int last) {
-    long[] sum = inverse(last);
-    for (int n = last - 2; n >= 3; n -= 2) {
-      final long[] term = multiplyFractions(u, sum);
-      sum = inverse(n);
-      subtractFrom(sum, term);
-    }
-    return sum;
-  }
-
-  private static long[] inverse(int n) {
-    return words(INVERSES, 3 * (n - FIRST_INVERSE), 3);
+    return WideInt.series(u, INVERSES, FIRST_INVERSE, 3, last, 2, true, NO_NARROW_STEPS);
   }
 
   /** @return {@code a / b}, or {@code a} if {@code b} is {@link #ONE} */

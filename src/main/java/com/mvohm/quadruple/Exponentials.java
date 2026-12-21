@@ -195,20 +195,8 @@ final class Exponentials {
    * for {@code |r| < 1/16}, by Horner's scheme; all partial sums are positive
    */
   private static long[] series(long[] r, boolean negative, int lastTerm) {
-    long[] sum = inverseFactorial(lastTerm, r.length);
-    for (int i = lastTerm - 1; i >= FIRST_FACTORIAL; i--) {
-      final long[] term = multiplyFractions(r, sum);
-      sum = inverseFactorial(i, r.length);
-      if (negative) subtractFrom(sum, term);
-      else          addTo(sum, term);
-    }
-    return sum;
-  }
-
-  /** @return a new array with {@code 1/n!}, {@code 64 * w} fractional bits */
-  private static long[] inverseFactorial(int n, int w) {
-    final int i = w * (n - FIRST_FACTORIAL);
-    return w == 3 ? WideInt.words(INVERSE_FACTORIALS, i, 3) : WideInt.words(INVERSE_FACTORIALS_WIDE, i, 4);
+    return WideInt.series(r, r.length == 3 ? INVERSE_FACTORIALS : INVERSE_FACTORIALS_WIDE, FIRST_FACTORIAL,
+                          FIRST_FACTORIAL, lastTerm, 1, negative, WideInt.NO_NARROW_STEPS);
   }
 
   /** @return {@code a * b} (truncated) for fractions of the same length */

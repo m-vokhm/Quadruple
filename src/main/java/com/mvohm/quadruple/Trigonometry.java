@@ -182,21 +182,7 @@ final class Trigonometry {
    * the steps {@code k >= NARROW_STEP} with 128 fractional bits; all partial sums are positive
    */
   private static long[] series(long[] u, int first, int last) {
-    final long[] u2 = {u[1], u[2]};                           // u with 128 fractional bits, truncated
-    long[] narrow = inverseFactorial2(last);
-    int n = last - 2;
-    for (; n >= first + 2 * NARROW_STEP; n -= 2) {           // The steps k >= NARROW_STEP with 128 fractional bits
-      final long[] term = multiplyFractions(u2, narrow);
-      narrow = inverseFactorial2(n);
-      subtractFrom(narrow, term);
-    }
-    long[] sum = {0, narrow[0], narrow[1]};
-    for (; n >= first; n -= 2) {                             // The steps k < NARROW_STEP with 192 fractional bits
-      final long[] term = multiplyFractions(u, sum);
-      sum = inverseFactorial(n);
-      subtractFrom(sum, term);
-    }
-    return sum;
+    return WideInt.series(u, INVERSE_FACTORIALS, FIRST_FACTORIAL, first, last, 2, true, first + 2 * NARROW_STEP);
   }
 
   /** @return {@code 1 - u * series}, 4 words with 192 fractional bits */
@@ -204,16 +190,6 @@ final class Trigonometry {
     final long[] result = {0, 0, 0, 1};
     subtractFrom(result, multiplyFractions(u, series));
     return result;
-  }
-
-  private static long[] inverseFactorial(int n) {
-    return words(INVERSE_FACTORIALS, 3 * (n - FIRST_FACTORIAL), 3);
-  }
-
-  /** @return {@code 1/n!} with 128 fractional bits, truncated */
-  private static long[] inverseFactorial2(int n) {
-    final int i = 3 * (n - FIRST_FACTORIAL);
-    return new long[] {INVERSE_FACTORIALS[i + 1], INVERSE_FACTORIALS[i + 2]};
   }
 
   /** @return {@code count} words of the product from {@code offset} (the product shifted right by {@code 64 * offset} bits) */

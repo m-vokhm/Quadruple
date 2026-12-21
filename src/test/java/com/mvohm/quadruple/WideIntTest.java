@@ -14,8 +14,9 @@ import com.mvohm.quadruple.testdata.DataHelpers;
 
 /**
  * Checks the multiplications of {@link WideInt} against {@code BigInteger}: the general loop and the unrolled
- * versions for 3 words ({@code multiply}) and for 3 and 2 words ({@code multiplyFractions}, the upper half of the product).
- * Errors in the carries of the unrolled versions may be too small to be seen in the results of the functions.
+ * versions for 3 words ({@code multiply}) and for 3 and 2 words ({@code multiplyFractions}, the upper half of the product),
+ * and {@code series} (Horner's scheme, unrolled for 3 words, with or without the steps with 2 words).
+ * Errors in the carries of the unrolled versions may be too small or too rare to be seen in the results of the functions.
  */
 class WideIntTest {
 
@@ -51,6 +52,72 @@ class WideIntTest {
             .isEqualTo(words(value(x).multiply(value(y)).shiftRight(64 * length), length));
         }
     }
+  }
+
+  /**
+   * The coefficients are chosen during the computation of the expected value: {@code c(n) = p +- delta}, where {@code p}
+   * is the product of the step, so that the sum of the step is {@code delta}; with the deltas like {@code 1},
+   * {@code 2^64 - 1} or {@code 2^128}, the additions and subtractions go through chains of equal or extreme words
+   */
+  @Test
+  void seriesShouldBeHornersScheme() {
+    final Random random = new Random(203);
+    for (int k = DataHelpers.scaled(3000); k > 0; k--) {
+      final int w = random.nextInt(4) == 0 ? 4 : 3;
+      final int step = 1 + random.nextInt(2), first = 2 + random.nextInt(2), last = first + step * random.nextInt(12);
+      final boolean subtract = random.nextBoolean();
+      final int narrowFrom = w == 4 || random.nextBoolean() ? WideInt.NO_NARROW_STEPS : first + step * random.nextInt(6);
+      final long[] x = random.nextInt(3) == 0 ? words(randomValue(random, 64 * w), w) : factors(random, w).get(random.nextInt(50));
+      final long[] table = new long[w * (last + 1)];
+      final BigInteger expected = expectedSeries(random, value(x), table, w, first, last, step, subtract, narrowFrom);
+      assertThat(WideInt.series(x, table, 0, first, last, step, subtract, narrowFrom))
+        .as("w = %s, %s..%s by %s, %s, narrow from %s, x = %s", w, first, last, step, subtract ? "-" : "+", narrowFrom, Arrays.toString(x))
+        .isEqualTo(words(expected, w));
+    }
+  }
+
+  /** Horner's scheme with {@code BigInteger}, filling {@code table} with the coefficients, see {@link #seriesShouldBeHornersScheme()} */
+  private static BigInteger expectedSeries(Random random, BigInteger x, long[] table, int w, int first, int last, int step,
+                                           boolean subtract, int narrowFrom) {
+    final int bits = 64 * w;
+    boolean narrow = last >= narrowFrom;
+    BigInteger sum = randomValue(random, bits);                // c(last), also the sum of the first step
+    put(table, w, last, sum);
+    if (narrow)
+      sum = sum.shiftRight(64);
+    for (int n = last - step; n >= first; n -= step) {
+      if (narrow && n < narrowFrom) {                          // From 2 words to 3
+        narrow = false;
+        sum = sum.shiftLeft(64);
+      }
+      final int stepBits = narrow ? 128 : bits;
+      final BigInteger modulus = BigInteger.ONE.shiftLeft(stepBits);
+      final BigInteger p = (narrow ? x.shiftRight(64) : x).multiply(sum).shiftRight(stepBits);
+      final BigInteger delta = delta(random, stepBits);
+      final BigInteger c = (subtract ? p.add(delta) : delta.subtract(p)).mod(modulus);   // c -+ p = delta
+      put(table, w, n, narrow ? c.shiftLeft(64).add(randomValue(random, 64)) : c);
+      sum = delta;
+    }
+    return narrow ? sum.shiftLeft(64) : sum;
+  }
+
+  private static BigInteger delta(Random random, int bits) {
+    return switch (random.nextInt(8)) {
+      case 0 -> BigInteger.ONE;
+      case 1 -> BigInteger.ONE.shiftLeft(64 * random.nextInt(bits / 64));                             // 2^64, 2^128, ...
+      case 2 -> BigInteger.ONE.shiftLeft(64 * (1 + random.nextInt(bits / 64 - 1))).subtract(BigInteger.ONE);   // 2^64 - 1, ...
+      case 3 -> BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE.shiftLeft(64 * random.nextInt(bits / 64)));  // -1, -2^64, ...
+      case 4 -> BigInteger.valueOf(random.nextInt(1000));
+      default -> randomValue(random, bits);
+    };
+  }
+
+  private static BigInteger randomValue(Random random, int bits) {
+    return new BigInteger(bits, random);
+  }
+
+  private static void put(long[] table, int w, int n, BigInteger value) {
+    System.arraycopy(words(value, w), 0, table, w * n, w);
   }
 
   /** Edge patterns in each word (on the background of zeros and of ones), and random values */
