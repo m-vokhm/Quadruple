@@ -192,10 +192,29 @@ final class WideInt {
     return product;
   } // static long[] multiply(long[] a, long[] b) {
 
-  /** @return the upper 3 words of the product of 3-word values, i.e. the truncated product of 192-bit fractions */
+  /**
+   * @return the upper half of the product of two values of 3 or 2 words (of the same length),
+   * i.e. the truncated product of 192-bit or 128-bit fractions
+   */
   static long[] multiplyFractions(long[] a, long[] b) {
-    return multiply3x3(a, b, true);
+    return a.length == 3 ? multiply3x3(a, b, true) : multiply2x2Upper(a, b);
   }
+
+  /** @return the upper 2 words of the product of 2-word values, unrolled like {@link #multiply3x3(long[], long[], boolean)} */
+  private static long[] multiply2x2Upper(long[] a, long[] b) {
+    final long a0 = a[0], a1 = a[1], b0 = b[0], b1 = b[1];
+    long lo, hi, s, t;
+    // Row 0: a0 * b -> w0..w2, w0 is only needed for the carry, which is in the upper half of a0 * b0
+    hi = unsignedMultiplyHigh(a0, b0);
+    lo = a0 * b1;   s = lo + hi;  hi = unsignedMultiplyHigh(a0, b1) + branchlessCarry(lo, hi, s);  long w1 = s;
+    long w2 = hi;
+    // Row 1: a1 * b added to w1..w3
+    lo = a1 * b0;   hi = unsignedMultiplyHigh(a1, b0);
+    t = w1 + lo;    hi += branchlessCarry(w1, lo, t);
+    lo = a1 * b1;   s = lo + hi;  hi = unsignedMultiplyHigh(a1, b1) + branchlessCarry(lo, hi, s);
+    t = w2 + s;     hi += branchlessCarry(w2, s, t);      w2 = t;
+    return new long[] {w2, hi};
+  } // private static long[] multiply2x2Upper(long[] a, long[] b) {
 
   /**
    * @return the product of 3-word values: all 6 words, or the upper 3 of them if {@code upper};

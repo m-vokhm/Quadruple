@@ -65,6 +65,12 @@ final class Trigonometry {
    * matters: {@code cos r > 0.7}, {@code cos s} is multiplied by {@code sin c})
    */
   private static final int LAST_SINE_FACTORIAL = 17, LAST_COSINE_FACTORIAL = 16;
+  /**
+   * The steps of Horner's scheme for the terms {@code k >= NARROW_STEP} (the sums starting from {@code u^k/n!})
+   * are computed with 128 fractional bits: the error of the sum of the step {@code k} is multiplied by
+   * {@code u^(k+1) < 2^-80} in the result, so that the errors less than {@code 2^-127} become less than {@code 2^-207}
+   */
+  private static final int NARROW_STEP = 4;
 
   /** Arguments less than this by magnitude ({@code < pi/4}) are not reduced */
   private static final double REDUCTION_THRESHOLD = 0.78;
@@ -172,11 +178,20 @@ final class Trigonometry {
 
   /**
    * @return {@code sum((-u)^k / n!)}, {@code n = first, first + 2, ..., last}, {@code k = (n - first)/2},
-   * 192 fractional bits, by Horner's scheme, for {@code u < 2^-12}; all partial sums are positive
+   * 192 fractional bits, by Horner's scheme, for {@code u < 2^-16}, {@code last >= first + 2 * NARROW_STEP};
+   * the steps {@code k >= NARROW_STEP} with 128 fractional bits; all partial sums are positive
    */
   private static long[] series(long[] u, int first, int last) {
-    long[] sum = inverseFactorial(last);
-    for (int n = last - 2; n >= first; n -= 2) {
+    final long[] u2 = {u[1], u[2]};                           // u with 128 fractional bits, truncated
+    long[] narrow = inverseFactorial2(last);
+    int n = last - 2;
+    for (; n >= first + 2 * NARROW_STEP; n -= 2) {           // The steps k >= NARROW_STEP with 128 fractional bits
+      final long[] term = multiplyFractions(u2, narrow);
+      narrow = inverseFactorial2(n);
+      subtractFrom(narrow, term);
+    }
+    long[] sum = {0, narrow[0], narrow[1]};
+    for (; n >= first; n -= 2) {                             // The steps k < NARROW_STEP with 192 fractional bits
       final long[] term = multiplyFractions(u, sum);
       sum = inverseFactorial(n);
       subtractFrom(sum, term);
@@ -193,6 +208,12 @@ final class Trigonometry {
 
   private static long[] inverseFactorial(int n) {
     return words(INVERSE_FACTORIALS, 3 * (n - FIRST_FACTORIAL), 3);
+  }
+
+  /** @return {@code 1/n!} with 128 fractional bits, truncated */
+  private static long[] inverseFactorial2(int n) {
+    final int i = 3 * (n - FIRST_FACTORIAL);
+    return new long[] {INVERSE_FACTORIALS[i + 1], INVERSE_FACTORIALS[i + 2]};
   }
 
   /** @return {@code count} words of the product from {@code offset} (the product shifted right by {@code 64 * offset} bits) */
