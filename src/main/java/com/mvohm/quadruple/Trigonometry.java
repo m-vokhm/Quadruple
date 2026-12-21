@@ -35,12 +35,13 @@ import static com.mvohm.quadruple.WideInt.*;
  * Since {@code |r| >= 2^-140.05} for any {@code x < 2^1024} (see {@code ReductionWorstCases} in the tests),
  * the relative error of {@code r} is less than {@code 2^-238}.
  * <p>
- * <b>sin and cos of the reduced argument</b> ({@code |r| <= pi/4}): for {@code |r| < 1/64},
+ * <b>sin and cos of the reduced argument</b> ({@code |r| <= pi/4}): for {@code |r| < 1/256},
  * {@code sin r = r (1 - r^2 S(r^2))} with the relative precision of {@code r}, {@code cos r = 1 - r^2 C(r^2)},
  * {@code S(u) = sum((-u)^k / (2k+3)!)}, {@code C(u) = sum((-u)^k / (2k+2)!)}. Otherwise {@code |r| = c + s},
  * {@code c = j/128} from a table, {@code |s| <= 1/256}, and {@code sin|r| = sin c cos s + cos c sin s},
  * {@code cos|r| = cos c cos s - sin c sin s}, with fixed-point numbers with 192 fractional bits; here
- * {@code sin|r| > 2^-6}, so that the error of the tables, less than {@code 2^-192}, is less than {@code 2^-58} ulp.
+ * {@code sin|r| > 2^-8}, so that the error of the tables, less than {@code 2^-192}, is less than {@code 2^-56} ulp.
+ * In both cases {@code u = r^2} or {@code s^2} is less than {@code 2^-16}, and the series are equally short.
  * {@code sin x} and {@code cos x} are {@code ±sin r} or {@code ±cos r}, depending on {@code k};
  * {@code tan x} is {@code sin r / cos r} or {@code -cos r / sin r}, the reciprocal is computed by Newton's method.
  */
@@ -57,9 +58,13 @@ final class Trigonometry {
   /** For the arguments with greater unbiased exponents, {@code |x| >= 2^128}, the checked versions throw an exception */
   private static final long MAX_MEANINGFUL_EXPONENT = 127;
   /** Below this {@code |r|}, {@code sin r} is computed by its series, with the relative precision of {@code r} */
-  private static final double SERIES_LIMIT = 1.0 / 64;
-  /** The last factorials of the series S and C: the omitted terms are less than {@code 2^-200} */
-  private static final int LAST_SINE_FACTORIAL = 25, LAST_COSINE_FACTORIAL = 24;
+  private static final double SERIES_LIMIT = 1.0 / 256;
+  /**
+   * The last factorials of the series S and C: for {@code u < 2^-16}, the omitted terms are less than {@code 2^-200}
+   * relative to {@code sin r} or {@code sin s}, and {@code 2^-196} in {@code cos r} or {@code cos s} (where the absolute error
+   * matters: {@code cos r > 0.7}, {@code cos s} is multiplied by {@code sin c})
+   */
+  private static final int LAST_SINE_FACTORIAL = 17, LAST_COSINE_FACTORIAL = 16;
 
   /** Arguments less than this by magnitude ({@code < pi/4}) are not reduced */
   private static final double REDUCTION_THRESHOLD = 0.78;
@@ -100,31 +105,42 @@ final class Trigonometry {
   static Wide wide(Quadruple x, int function) {
     final Reduced reduced = reduce(x);
     final Wide r = reduced.r();
-    final Wide[] sinCos = sinCos(r);                          // sin|r|, cos|r|, positive
     final int quadrant = reduced.quadrant();
     if (function == TAN) {                                    // sin r / cos r or -cos r / sin r
+      final Wide[] sinCos = sinCos(r, true, true);            // sin|r|, cos|r|, positive
       final boolean even = (quadrant & 1) == 0;
       return divide(even ? sinCos[0] : sinCos[1], even ? sinCos[1] : sinCos[0], r.negative() == even);
     }
     final int q = function == COS ? quadrant + 1 & 3 : quadrant;          // cos x = sin(x + pi/2)
     final boolean negative = (q & 2) != 0;                    // sin x = sin r, cos r, -sin r, -cos r
-    if ((q & 1) == 0)
-      return new Wide(negative != r.negative(), sinCos[0].words(), sinCos[0].lsbExponent());
-    return new Wide(negative, sinCos[1].words(), sinCos[1].lsbExponent());
+    if ((q & 1) == 0) {
+      final Wide sin = sinCos(r, true, false)[0];
+      return new Wide(negative != r.negative(), sin.words(), sin.lsbExponent());
+    }
+    final Wide cos = sinCos(r, false, true)[1];
+    return new Wide(negative, cos.words(), cos.lsbExponent());
   } // static Wide wide(Quadruple x, int function) {
 
-  /** @return {@code sin|r|} and {@code cos|r|} before the rounding, for {@code |r| <= ~pi/4} */
-  private static Wide[] sinCos(Wide r) {
+  /**
+   * @return {@code sin|r|} (if {@code needSin}, otherwise null) and {@code cos|r|} (if {@code needCos}, otherwise null)
+   * before the rounding, positive, for {@code |r| <= ~pi/4}
+   */
+  private static Wide[] sinCos(Wide r, boolean needSin, boolean needCos) {
     final long[] rFixed = shifted(r.words(), r.lsbExponent() + 192, 3);   // |r| with 192 fractional bits, truncated
-    if (rFixed[2] >>> 58 == 0) {                              // |r| < 2^-6: the series
+    Wide sin = null, cos = null;
+    if (rFixed[2] >>> 56 == 0) {                              // |r| < 2^-8: the series
       final long[] u = multiplyFractions(rFixed, rFixed);
-      final int top = bitLength(r.words()) - 1;
-      final long[] significand = shifted(r.words(), 191 - top, 3);         // The upper 192 bits of |r|
-      final long[] sin = multiply(significand, oneMinus(u, series(u, 3, LAST_SINE_FACTORIAL)));
-      return new Wide[] {new Wide(false, sin, r.lsbExponent() + top - 191 - 192),
-                         new Wide(false, oneMinus(u, series(u, 2, LAST_COSINE_FACTORIAL)), -192)};
+      if (needSin) {
+        final int top = bitLength(r.words()) - 1;
+        final long[] significand = shifted(r.words(), 191 - top, 3);       // The upper 192 bits of |r|
+        sin = new Wide(false, multiply(significand, oneMinus(u, series(u, 3, LAST_SINE_FACTORIAL))),
+                       r.lsbExponent() + top - 191 - 192);
+      }
+      if (needCos)
+        cos = new Wide(false, oneMinus(u, series(u, 2, LAST_COSINE_FACTORIAL)), -192);
+      return new Wide[] {sin, cos};
     }
-    final int j = (int)(((rFixed[2] >>> 56) + 1) >>> 1);     // round(|r| * 128), 2..101
+    final int j = (int)(((rFixed[2] >>> 56) + 1) >>> 1);     // round(|r| * 128), 1..101
     final long[] s = rFixed.clone();                          // s = |r| - j/128
     final boolean sNegative = subtractFrom(s, new long[] {0, 0, (long)j << 57});
     if (sNegative)
@@ -133,19 +149,26 @@ final class Trigonometry {
     final long[] cosS = oneMinus(u, series(u, 2, LAST_COSINE_FACTORIAL));    // 4 words
     final long[] sinS = upper(multiply(s, oneMinus(u, series(u, 3, LAST_SINE_FACTORIAL))), 3, 4);
     final long[] sinC = words(SINES, 3 * j, 3), cosC = words(COSINES, 4 * j, 4);
-    final long[] sin = upper(multiply(sinC, cosS), 3, 4);     // sin c cos s +- cos c sin s
-    final long[] cosCSinS = upper(multiply(cosC, sinS), 3, 4);
-    final long[] cos = upper(multiply(cosC, cosS), 3, 4);     // cos c cos s -+ sin c sin s
-    final long[] sinCSinS = upper(multiply(sinC, sinS), 3, 4);
-    if (sNegative) {
-      subtractFrom(sin, cosCSinS);
-      addTo(cos, sinCSinS);
-    } else {
-      addTo(sin, cosCSinS);
-      subtractFrom(cos, sinCSinS);
+    if (needSin) {                                            // sin c cos s +- cos c sin s
+      final long[] sinR = upper(multiply(sinC, cosS), 3, 4);
+      final long[] cosCSinS = upper(multiply(cosC, sinS), 3, 4);
+      if (sNegative)
+        subtractFrom(sinR, cosCSinS);
+      else
+        addTo(sinR, cosCSinS);
+      sin = new Wide(false, sinR, -192);
     }
-    return new Wide[] {new Wide(false, sin, -192), new Wide(false, cos, -192)};
-  } // private static Wide[] sinCos(Wide r) {
+    if (needCos) {                                            // cos c cos s -+ sin c sin s
+      final long[] cosR = upper(multiply(cosC, cosS), 3, 4);
+      final long[] sinCSinS = upper(multiply(sinC, sinS), 3, 4);
+      if (sNegative)
+        addTo(cosR, sinCSinS);
+      else
+        subtractFrom(cosR, sinCSinS);
+      cos = new Wide(false, cosR, -192);
+    }
+    return new Wide[] {sin, cos};
+  } // private static Wide[] sinCos(Wide r, boolean needSin, boolean needCos) {
 
   /**
    * @return {@code sum((-u)^k / n!)}, {@code n = first, first + 2, ..., last}, {@code k = (n - first)/2},

@@ -23,7 +23,9 @@ import com.mvohm.quadruple.testutil.ReductionWorstCases;
  *   <li>the worst cases of the argument reduction (the closest to the multiples of {@code pi/2} for each binary order);</li>
  *   <li>neighbors of {@code k pi/2} for small and large {@code k};</li>
  *   <li>values whose reduced arguments are close to the boundaries between the entries of the table,
- *       {@code (j + 1/2)/128}, and to {@code 1/64} (the limit of the series), near 0 and near {@code k pi/2};</li>
+ *       {@code (j + 1/2)/128}, and to {@code 1/256} (the limit of the series), near 0 and near {@code k pi/2};</li>
+ *   <li>values whose reduced arguments are in {@code [1/256, 1/64)}, where the results are the smallest
+ *       among those computed with the tables, near 0 and near {@code k pi/2};</li>
  *   <li>values near {@code pi/4} (the limit of the reduction).</li>
  * </ul>
  */
@@ -33,6 +35,7 @@ public class TrigData {
   private static final int SMALL_COUNT    = scaled(600);
   private static final int MULTIPLE_COUNT = scaled(800);
   private static final int BOUNDARY_COUNT = scaled(800);
+  private static final int BAND_COUNT     = scaled(300);
 
   /** ~pi/2 with 36 digits, enough to construct values near its multiples */
   private static final BigDecimal HALF_PI = new BigDecimal("1.57079632679489661923132169163975144");
@@ -55,8 +58,13 @@ public class TrigData {
     }
     for (int i = 0; i < MULTIPLE_COUNT; i++)
       result.add(near(HALF_PI.multiply(multiplier(random, i)), random, 0));
-    for (int i = 0; i < BOUNDARY_COUNT; i++) {                 // r close to (j + 1/2)/128 or to 1/64
-      final double r = random.nextInt(4) == 0 ? 1.0 / 64 : (1 + random.nextInt(101) + 0.5) / 128;
+    for (int i = 0; i < BOUNDARY_COUNT; i++) {                 // r close to (j + 1/2)/128 or to 1/256
+      final double r = random.nextInt(4) == 0 ? 1.0 / 256 : (random.nextInt(102) + 0.5) / 128;
+      final BigDecimal base = random.nextBoolean() ? BigDecimal.ZERO : HALF_PI.multiply(multiplier(random, i));
+      result.add(near(base.add(new BigDecimal(random.nextBoolean() ? r : -r)), random, 1 + random.nextInt(100)));
+    }
+    for (int i = 0; i < BAND_COUNT; i++) {                     // 1/256 <= r < 1/64
+      final double r = Math.pow(4, random.nextDouble()) / 256;
       final BigDecimal base = random.nextBoolean() ? BigDecimal.ZERO : HALF_PI.multiply(multiplier(random, i));
       result.add(near(base.add(new BigDecimal(random.nextBoolean() ? r : -r)), random, 1 + random.nextInt(100)));
     }
