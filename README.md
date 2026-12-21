@@ -93,10 +93,14 @@ for `Quadruple` and a version for `QuadValue`, returns a new instance of the sam
   unless the exact value is closer than `1e-15` ulp to the midpoint between two adjacent values, in which case
   it may be either of them (the internal computations are done with 192 bits, 256 for `pow`).
   For an integer exponent, `pow` rounds exact results and midpoints correctly.
+- `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`:
+  almost correctly rounded as well. The argument of `sin`, `cos` and `tan` is reduced exactly for any `|x| < 2^1024`,
+  like in `Math`. Since for `|x| >= 2^128` the ulp of `x` exceeds `pi/4` and the result is meaningless,
+  there are also `sinChecked`, `cosChecked` and `tanChecked`, which throw an `ArithmeticException` for such arguments.
 
 The functions take from about 85 ns (`fma`) to 1 µs (the logarithms); `pow` takes about 3.4 µs,
-but only 140 ns for the exponents 2 and 3. These are rough measurements; the functions use arrays internally
-and may become faster in future versions.
+but only 140 ns for the exponents 2 and 3; the trigonometric and hyperbolic functions take 1.1–2.2 µs.
+These are rough measurements; the functions use arrays internally and may become faster in future versions.
 
 #### Getting Quadruple
 The library has no dependencies; its whole API is the classes `Quadruple`, `QuadValue` and `QuadMath`
@@ -214,7 +218,9 @@ where an error is most likely: values close to the midpoints between adjacent re
 subnormal values, extreme exponents, special values. All random data use fixed seeds,
 so that the tests are reproducible.
 
-The reference values of the transcendental functions of `QuadMath` are computed with `BigDecimal` with 200 digits.
+The reference values of the transcendental functions of `QuadMath` are computed with `BigDecimal` with 200 to 600 digits.
+The tests of the trigonometric functions include the arguments that are the closest to multiples of `pi/2`
+for each binary order up to `2^1024` (found with continued fractions), where the argument reduction is the most difficult.
 Besides the rounded results, the tests check the values before the final rounding: their error must be less
 than `2^-50` ulp (the measured errors are below `2^-53` ulp). The tests of the tables of constants used by these functions
 check them independently of the program that generated them.

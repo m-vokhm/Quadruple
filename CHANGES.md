@@ -3,6 +3,24 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.6.0 (2026-12)
+
+Trigonometric and hyperbolic functions in `QuadMath`. The existing methods and their speed are the same.
+
+- `sin`, `cos`, `tan`: like those of `Math`, the argument is reduced exactly (by the Payne-Hanek method) for any
+  `|x| < 2^1024`, i.e. for any value of `double`; for greater arguments the result is NaN.
+- `sinChecked`, `cosChecked`, `tanChecked`: the same, but throw an `ArithmeticException` for `|x| >= 2^128`.
+  For such arguments, the ulp of `x` is greater than `pi/4`, so that adjacent values of `x` give unrelated results,
+  and the result, though defined mathematically for the exact value of `x`, is meaningless.
+- `asin`, `acos`, `atan`, `atan2(y, x)`; the special values are the same as for `Math`.
+- `sinh`, `cosh`, `tanh` (like those of `Math`) and their inverses `asinh`, `acosh`, `atanh`.
+- All of them are almost correctly rounded, like `exp` and `log`: the error is less than `0.5 + 1e-15` ulp.
+  They keep the relative precision where the result is small: `sin x` near multiples of `pi`, `acos x` near 1,
+  `sinh x`, `asinh x` and `atanh x` for small `x`, `acosh x` near 1, etc.
+- Each function has a version for `Quadruple` and a version for `QuadValue`.
+- The approximate times are: `sin` and `cos` 1.3 µs, `tan` 1.6 µs, `atan` and `atan2` 1.4 µs, `asin` and `acos` 2.2 µs,
+  the hyperbolic functions and their inverses 1.1–1.6 µs.
+
 ## 1.5.0 (2026-12)
 
 A new class, `QuadMath`, with mathematical functions of `Quadruple` and `QuadValue` values, like those of `java.lang.Math`.
