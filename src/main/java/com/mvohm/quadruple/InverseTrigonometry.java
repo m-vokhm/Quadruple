@@ -22,7 +22,6 @@ import static com.mvohm.quadruple.LogTables.FIRST_INVERSE;
 import static com.mvohm.quadruple.LogTables.INVERSES;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.TrigTables.*;
-import static com.mvohm.quadruple.Trigonometry.multiplyFractions;
 import static com.mvohm.quadruple.Trigonometry.oneMinus;
 import static com.mvohm.quadruple.WideInt.*;
 

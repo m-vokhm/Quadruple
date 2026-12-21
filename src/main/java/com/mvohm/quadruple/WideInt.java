@@ -20,6 +20,7 @@ package com.mvohm.quadruple;
 
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
 import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_INFINITY;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarry;
 import static com.mvohm.quadruple.UnsignedOps.unsignedMultiplyHigh;
 
 /**
@@ -173,6 +174,8 @@ final class WideInt {
 
   /** @return the full product, {@code a.length + b.length} words */
   static long[] multiply(long[] a, long[] b) {
+    if (a.length == 3 && b.length == 3)
+      return multiply3x3(a, b, false);
     final long[] product = new long[a.length + b.length];
     for (int i = 0; i < a.length; i++) {
       long carry = 0;
@@ -188,6 +191,44 @@ final class WideInt {
     }
     return product;
   } // static long[] multiply(long[] a, long[] b) {
+
+  /** @return the upper 3 words of the product of 3-word values, i.e. the truncated product of 192-bit fractions */
+  static long[] multiplyFractions(long[] a, long[] b) {
+    return multiply3x3(a, b, true);
+  }
+
+  /**
+   * @return the product of 3-word values: all 6 words, or the upper 3 of them if {@code upper};
+   * the same as the loop of {@link #multiply(long[], long[])}, but unrolled, in local variables
+   * and without branches on the (unpredictable) carries; about twice as fast
+   */
+  private static long[] multiply3x3(long[] a, long[] b, boolean upper) {
+    final long a0 = a[0], a1 = a[1], a2 = a[2], b0 = b[0], b1 = b[1], b2 = b[2];
+    long lo, hi, s, t;
+    // Row 0: a0 * b -> w0..w3
+    final long w0 = a0 * b0;
+    hi = unsignedMultiplyHigh(a0, b0);
+    lo = a0 * b1;   s = lo + hi;  hi = unsignedMultiplyHigh(a0, b1) + branchlessCarry(lo, hi, s);  long w1 = s;
+    lo = a0 * b2;   s = lo + hi;  hi = unsignedMultiplyHigh(a0, b2) + branchlessCarry(lo, hi, s);  long w2 = s;
+    long w3 = hi;
+    // Row 1: a1 * b added to w1..w4
+    lo = a1 * b0;   hi = unsignedMultiplyHigh(a1, b0);
+    t = w1 + lo;    hi += branchlessCarry(w1, lo, t);     w1 = t;
+    lo = a1 * b1;   s = lo + hi;  hi = unsignedMultiplyHigh(a1, b1) + branchlessCarry(lo, hi, s);
+    t = w2 + s;     hi += branchlessCarry(w2, s, t);      w2 = t;
+    lo = a1 * b2;   s = lo + hi;  hi = unsignedMultiplyHigh(a1, b2) + branchlessCarry(lo, hi, s);
+    t = w3 + s;     hi += branchlessCarry(w3, s, t);      w3 = t;
+    long w4 = hi;
+    // Row 2: a2 * b added to w2..w5
+    lo = a2 * b0;   hi = unsignedMultiplyHigh(a2, b0);
+    t = w2 + lo;    hi += branchlessCarry(w2, lo, t);     w2 = t;
+    lo = a2 * b1;   s = lo + hi;  hi = unsignedMultiplyHigh(a2, b1) + branchlessCarry(lo, hi, s);
+    t = w3 + s;     hi += branchlessCarry(w3, s, t);      w3 = t;
+    lo = a2 * b2;   s = lo + hi;  hi = unsignedMultiplyHigh(a2, b2) + branchlessCarry(lo, hi, s);
+    t = w4 + s;     hi += branchlessCarry(w4, s, t);      w4 = t;
+    final long w5 = hi;
+    return upper ? new long[] {w3, w4, w5} : new long[] {w0, w1, w2, w3, w4, w5};
+  } // private static long[] multiply3x3(long[] a, long[] b, boolean upper) {
 
   /** Adds {@code y} to {@code x} (modulo {@code 2^(64 * x.length)}); {@code y} may be shorter */
   static void addTo(long[] x, long[] y) {

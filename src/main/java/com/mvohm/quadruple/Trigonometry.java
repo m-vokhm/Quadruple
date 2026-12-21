@@ -172,11 +172,6 @@ final class Trigonometry {
     return words(INVERSE_FACTORIALS, 3 * (n - FIRST_FACTORIAL), 3);
   }
 
-  /** @return {@code a * b} (truncated) for 192-bit fractions */
-  static long[] multiplyFractions(long[] a, long[] b) {
-    return words(multiply(a, b), 3, 3);
-  }
-
   /** @return {@code count} words of the product from {@code offset} (the product shifted right by {@code 64 * offset} bits) */
   private static long[] upper(long[] product, int offset, int count) {
     return words(product, offset, count);
