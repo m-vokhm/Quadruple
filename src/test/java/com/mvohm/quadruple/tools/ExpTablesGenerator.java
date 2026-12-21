@@ -280,7 +280,7 @@ public final class ExpTablesGenerator {
     return sb.toString();
   } // static String generateLogSource() {
 
-  private static void appendWords(StringBuilder sb, long[] values, int perLine, java.util.function.IntFunction<String> comment) {
+  static void appendWords(StringBuilder sb, long[] values, int perLine, java.util.function.IntFunction<String> comment) {
     for (int i = 0; i < values.length; i += perLine) {
       sb.append("      ");
       for (int k = 0; k < perLine; k++)
@@ -291,12 +291,12 @@ public final class ExpTablesGenerator {
     }
   }
 
-  private static String hex(long value) {
+  static String hex(long value) {
     final String h = String.format("%016x", value);
     return "0x" + h.substring(0, 4) + "_" + h.substring(4, 8) + "_" + h.substring(8, 12) + "_" + h.substring(12) + "L";
   }
 
-  private static final String LICENSE = """
+  static final String LICENSE = """
       /*
 
        Copyright 2026 M.Vokhmentsev
