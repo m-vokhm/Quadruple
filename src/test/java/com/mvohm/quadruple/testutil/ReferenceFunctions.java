@@ -209,6 +209,46 @@ public final class ReferenceFunctions {
     return sum.multiply(BigDecimal.valueOf(2), MC);
   }
 
+  /** The precision for the trigonometric argument reduction: 600 digits, ~1990 bits, enough for {@code |x| < 2^1024} */
+  private static final MathContext TRIG_MC = new MathContext(600);
+  private static final BigDecimal PI = piGaussLegendre();
+
+  /**
+   * The reduced argument of the trigonometric functions: {@code x = k pi/2 + r}, {@code |r| <= pi/4}
+   * @param quadrant {@code k} modulo 4
+   * @param r {@code r} with the relative precision of about 200 decimal digits (more than 400 for small |x|)
+   */
+  public record ReducedArgument(int quadrant, BigDecimal r) {}
+
+  /** @return {@code k} modulo 4 and {@code r}, {@code x = k pi/2 + r}, for a finite {@code |x| < 2^1024} */
+  public static ReducedArgument reduceModHalfPi(Quadruple x) {
+    final BigDecimal bx = exactBigDecimal(x);
+    final BigDecimal halfPi = PI.divide(BigDecimal.valueOf(2), TRIG_MC);
+    final BigInteger k = bx.divide(halfPi, TRIG_MC).setScale(0, RoundingMode.HALF_EVEN).toBigIntegerExact();
+    final BigDecimal r = bx.subtract(halfPi.multiply(new BigDecimal(k), TRIG_MC), TRIG_MC);
+    return new ReducedArgument(k.mod(BigInteger.valueOf(4)).intValue(), r);
+  }
+
+  /** @return the exact value of a finite {@code x} with a moderate exponent */
+  private static BigDecimal exactBigDecimal(Quadruple x) {
+    return ExactValue.of(x).toBigDecimal();
+  }
+
+  /** @return {@code pi} by the Gauss-Legendre algorithm, with the precision {@code TRIG_MC} */
+  private static BigDecimal piGaussLegendre() {
+    final MathContext mc = new MathContext(TRIG_MC.getPrecision() + 20);
+    BigDecimal a = BigDecimal.ONE, b = BigDecimal.ONE.divide(BigDecimal.valueOf(2).sqrt(mc), mc);
+    BigDecimal t = new BigDecimal("0.25"), p = BigDecimal.ONE;
+    for (int i = 0; i < 12; i++) {
+      final BigDecimal an = a.add(b).divide(BigDecimal.valueOf(2), mc);
+      b = a.multiply(b, mc).sqrt(mc);
+      t = t.subtract(p.multiply(a.subtract(an).pow(2), mc), mc);
+      a = an;
+      p = p.multiply(BigDecimal.valueOf(2));
+    }
+    return a.add(b).pow(2).divide(t.multiply(BigDecimal.valueOf(4)), TRIG_MC);
+  }
+
   private record Reduced(long k, BigDecimal r) {}
 
   /** @return {@code k, r}: {@code x = k ln(2) + r}, {@code |r| <= ~ln(2)/2} */
