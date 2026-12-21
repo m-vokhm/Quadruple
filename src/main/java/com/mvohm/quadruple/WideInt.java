@@ -227,7 +227,7 @@ final class WideInt {
    * i.e. {@code sum((-+x)^k c(first + k * step))}, with fractions of {@code w = x.length} words (3 or 4);
    * each product is truncated to {@code w} words, as with {@link #multiplyFractions(long[], long[])}.
    * <p>
-   * For 3 words, the computation is unrolled, in local variables, without arrays and without branches on the carries.
+   * The computation is unrolled, in local variables, without arrays and without branches on the carries.
    * The steps with {@code n >= narrowFrom} (the first of them gives {@code c(last)}) may be computed with 128 fractional
    * bits (the upper 2 words of {@code x} and of the coefficients): the errors of such steps, less than {@code 2^-127},
    * are multiplied by the powers of {@code x} in the result.
@@ -245,8 +245,13 @@ final class WideInt {
    */
   static long[] series(long[] x, long[] table, int tableFirst, int first, int last, int step,
                        boolean subtract, int narrowFrom) {
-    if (x.length != 3)
-      return seriesWithArrays(x, table, tableFirst, first, last, step, subtract);
+    return x.length == 3 ? series3(x, table, tableFirst, first, last, step, subtract, narrowFrom)
+                         : series4(x, table, tableFirst, first, last, step, subtract);
+  }
+
+  /** {@link #series(long[], long[], int, int, int, int, boolean, int)} for 3 words */
+  private static long[] series3(long[] x, long[] table, int tableFirst, int first, int last, int step,
+                                boolean subtract, int narrowFrom) {
     final long x0 = x[0], x1 = x[1], x2 = x[2];
     long lo, hi, s, t, w1, w2, w3, w4, s0, s1, s2;
     int n = last, i = 3 * (last - tableFirst);
@@ -311,21 +316,64 @@ final class WideInt {
       }
     }
     return new long[] {s0, s1, s2};
-  } // static long[] series(long[] x, long[] table, int tableFirst, int first, int last, int step, ...
+  } // private static long[] series3(long[] x, long[] table, int tableFirst, int first, int last, int step, ...
 
-  /** The same as {@link #series(long[], long[], int, int, int, int, boolean, int)}, for any width, with arrays */
-  private static long[] seriesWithArrays(long[] x, long[] table, int tableFirst, int first, int last, int step,
-                                         boolean subtract) {
-    final int w = x.length;
-    long[] sum = words(table, w * (last - tableFirst), w);
+  /** {@link #series(long[], long[], int, int, int, int, boolean, int)} for 4 words, without the steps with 2 words */
+  private static long[] series4(long[] x, long[] table, int tableFirst, int first, int last, int step, boolean subtract) {
+    final long x0 = x[0], x1 = x[1], x2 = x[2], x3 = x[3];
+    long lo, hi, s, t, w1, w2, w3, w4, w5, w6;
+    int i = 4 * (last - tableFirst);
+    long s0 = table[i], s1 = table[i + 1], s2 = table[i + 2], s3 = table[i + 3];
     for (int n = last - step; n >= first; n -= step) {
-      final long[] term = words(multiply(x, sum), w, w);
-      sum = words(table, w * (n - tableFirst), w);
-      if (subtract) subtractFrom(sum, term);
-      else          addTo(sum, term);
+      // (p0, p1, p2, p3) = the upper 4 words of (x0, x1, x2, x3) * (s0, s1, s2, s3), row by row as in multiply3x3
+      hi = unsignedMultiplyHigh(x0, s0);
+      lo = x0 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x0, s1) + branchlessCarry(lo, hi, s);  w1 = s;
+      lo = x0 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x0, s2) + branchlessCarry(lo, hi, s);  w2 = s;
+      lo = x0 * s3;   s = lo + hi;  hi = unsignedMultiplyHigh(x0, s3) + branchlessCarry(lo, hi, s);  w3 = s;
+      w4 = hi;
+      lo = x1 * s0;   hi = unsignedMultiplyHigh(x1, s0);
+      t = w1 + lo;    hi += branchlessCarry(w1, lo, t);
+      lo = x1 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s1) + branchlessCarry(lo, hi, s);
+      t = w2 + s;     hi += branchlessCarry(w2, s, t);      w2 = t;
+      lo = x1 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s2) + branchlessCarry(lo, hi, s);
+      t = w3 + s;     hi += branchlessCarry(w3, s, t);      w3 = t;
+      lo = x1 * s3;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s3) + branchlessCarry(lo, hi, s);
+      t = w4 + s;     hi += branchlessCarry(w4, s, t);      w4 = t;
+      w5 = hi;
+      lo = x2 * s0;   hi = unsignedMultiplyHigh(x2, s0);
+      t = w2 + lo;    hi += branchlessCarry(w2, lo, t);
+      lo = x2 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s1) + branchlessCarry(lo, hi, s);
+      t = w3 + s;     hi += branchlessCarry(w3, s, t);      w3 = t;
+      lo = x2 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s2) + branchlessCarry(lo, hi, s);
+      t = w4 + s;     hi += branchlessCarry(w4, s, t);      w4 = t;
+      lo = x2 * s3;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s3) + branchlessCarry(lo, hi, s);
+      t = w5 + s;     hi += branchlessCarry(w5, s, t);      w5 = t;
+      w6 = hi;
+      lo = x3 * s0;   hi = unsignedMultiplyHigh(x3, s0);
+      t = w3 + lo;    hi += branchlessCarry(w3, lo, t);
+      lo = x3 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x3, s1) + branchlessCarry(lo, hi, s);
+      t = w4 + s;     hi += branchlessCarry(w4, s, t);      w4 = t;
+      lo = x3 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x3, s2) + branchlessCarry(lo, hi, s);
+      t = w5 + s;     hi += branchlessCarry(w5, s, t);      w5 = t;
+      lo = x3 * s3;   s = lo + hi;  hi = unsignedMultiplyHigh(x3, s3) + branchlessCarry(lo, hi, s);
+      t = w6 + s;     hi += branchlessCarry(w6, s, t);      w6 = t;
+      final long p0 = w4, p1 = w5, p2 = w6, p3 = hi;
+      i = 4 * (n - tableFirst);
+      final long c0 = table[i], c1 = table[i + 1], c2 = table[i + 2], c3 = table[i + 3];
+      if (subtract) {                                          // (s0, s1, s2, s3) = (c0, c1, c2, c3) - (p0, p1, p2, p3)
+        s0 = c0 - p0;   long b = branchlessBorrow(c0, p0, s0);
+        t = c1 - p1;    s1 = t - b;   b = branchlessBorrow(c1, p1, t) + branchlessBorrowOfSmall(t, s1);
+        t = c2 - p2;    s2 = t - b;   b = branchlessBorrow(c2, p2, t) + branchlessBorrowOfSmall(t, s2);
+        s3 = c3 - p3 - b;
+      } else {
+        s0 = c0 + p0;   long c = branchlessCarry(c0, p0, s0);
+        t = c1 + p1;    s1 = t + c;   c = branchlessCarry(c1, p1, t) + branchlessCarryOfSmall(t, s1);
+        t = c2 + p2;    s2 = t + c;   c = branchlessCarry(c2, p2, t) + branchlessCarryOfSmall(t, s2);
+        s3 = c3 + p3 + c;
+      }
     }
-    return sum;
-  }
+    return new long[] {s0, s1, s2, s3};
+  } // private static long[] series4(long[] x, long[] table, int tableFirst, int first, int last, int step, ...
 
   /**
    * @return the product of 3-word values: all 6 words, or the upper 3 of them if {@code upper};
