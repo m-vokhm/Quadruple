@@ -170,9 +170,21 @@ final class WideInt {
   /** @return {@code value * 2^shift} ({@code floor} of it, if {@code shift < 0}) in {@code length} words */
   static long[] shifted(long[] value, long shift, int length) {
     final long[] result = new long[length];
-    for (int j = 0; j < length; j++)
-      result[j] = bitsAt(value, 64L * j - shift);
+    final long start = -shift;                                // The position in value of the bit 0 of the result
+    final long first = start >> 6;                            // The word of value with this bit (floor), may be outside
+    final int bit = (int)(start & 63);
+    long low = wordAt(value, first);
+    for (int j = 0; j < length; j++) {                        // The same as bitsAt(value, 64 * j - shift)
+      final long high = wordAt(value, first + j + 1);
+      result[j] = bit == 0 ? low : low >>> bit | high << 64 - bit;
+      low = high;
+    }
     return result;
+  }
+
+  /** @return {@code value[index]}, or 0 if {@code index} is outside {@code value} */
+  private static long wordAt(long[] value, long index) {
+    return index >= 0 && index < value.length ? value[(int)index] : 0;
   }
 
   /** @return the full product, {@code a.length + b.length} words */

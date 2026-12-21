@@ -15,7 +15,8 @@ import com.mvohm.quadruple.testdata.DataHelpers;
 /**
  * Checks the multiplications of {@link WideInt} against {@code BigInteger}: the general loop and the unrolled
  * versions for 3 words ({@code multiply}) and for 3 and 2 words ({@code multiplyFractions}, the upper half of the product),
- * and {@code series} (Horner's scheme, unrolled for 3 words, with or without the steps with 2 words).
+ * and {@code series} (Horner's scheme, unrolled for 3 and 4 words, with or without the steps with 2 words);
+ * also {@code shifted}.
  * Errors in the carries of the unrolled versions may be too small or too rare to be seen in the results of the functions.
  */
 class WideIntTest {
@@ -51,6 +52,25 @@ class WideIntTest {
           assertThat(WideInt.multiplyFractions(x, y)).as("%s * %s", Arrays.toString(x), Arrays.toString(y))
             .isEqualTo(words(value(x).multiply(value(y)).shiftRight(64 * length), length));
         }
+    }
+  }
+
+  @Test
+  void shiftedShouldGiveFloorOfProductByPowerOfTwo() {
+    final Random random = new Random(204);
+    for (int k = DataHelpers.scaled(20_000); k > 0; k--) {
+      final int length = random.nextInt(8) == 0 ? 24 : 1 + random.nextInt(8), resultLength = 1 + random.nextInt(8);   // 24: TWO_OVER_PI
+      final long[] value = random.nextInt(4) == 0 ? factors(random, length).get(random.nextInt(24 * length))
+                                                  : words(randomValue(random, 64 * length), length);
+      final long shift = switch (random.nextInt(6)) {
+        case 0 -> 64L * (random.nextInt(21) - 10);                                     // Whole words
+        case 1 -> (random.nextBoolean() ? 1 : -1) * (1L << 40 + random.nextInt(20));   // Far beyond the value
+        default -> random.nextInt(1201) - 600;
+      };
+      final BigInteger v = value(value);
+      final BigInteger expected = shift >= 0 ? v.shiftLeft((int)Math.min(shift, 1 << 16)) : v.shiftRight((int)Math.min(-shift, 1 << 16));
+      assertThat(WideInt.shifted(value, shift, resultLength)).as("%s * 2^%s", Arrays.toString(value), shift)
+        .isEqualTo(words(expected, resultLength));
     }
   }
 
