@@ -16,7 +16,7 @@ import com.mvohm.quadruple.testdata.DataHelpers;
  * Checks the multiplications of {@link WideInt} against {@code BigInteger}: the general loop and the unrolled
  * versions for 3 words ({@code multiply}) and for 3 and 2 words ({@code multiplyFractions}, the upper half of the product),
  * and {@code series} (Horner's scheme, unrolled for 3 and 4 words, with or without the steps with 2 words);
- * also {@code shifted}.
+ * also {@code shifted}, and the relative errors of {@code divide} and {@code sqrt}.
  * Errors in the carries of the unrolled versions may be too small or too rare to be seen in the results of the functions.
  */
 class WideIntTest {
@@ -53,6 +53,57 @@ class WideIntTest {
             .isEqualTo(words(value(x).multiply(value(y)).shiftRight(64 * length), length));
         }
     }
+  }
+
+  /** The relative error of the quotient must be less than {@code 2^-200}: {@code |q b - a| < 2^-200 a} */
+  @Test
+  void divideShouldHaveRelativeErrorLessThan2ToMinus200() {
+    final Random random = new Random(205);
+    for (int k = DataHelpers.scaled(20_000); k > 0; k--) {
+      final WideInt.Wide a = randomWide(random), b = randomWide(random);
+      final WideInt.Wide q = WideInt.divide(a, b, false);
+      final long lsb = Math.min(q.lsbExponent() + b.lsbExponent(), a.lsbExponent()) - 200;
+      final BigInteger qb = scaled(value(q.words()).multiply(value(b.words())), q.lsbExponent() + b.lsbExponent() - lsb);
+      final BigInteger exactA = scaled(value(a.words()), a.lsbExponent() - lsb);
+      assertThat(qb.subtract(exactA).abs().shiftLeft(200)).as("%s / %s", a, b).isLessThan(exactA);
+    }
+  }
+
+  /** The relative error of the root must be less than {@code 2^-200}, so that {@code |q^2 - a| < 2^-199 a} */
+  @Test
+  void sqrtShouldHaveRelativeErrorLessThan2ToMinus200() {
+    final Random random = new Random(206);
+    for (int k = DataHelpers.scaled(20_000); k > 0; k--) {
+      WideInt.Wide a = randomWide(random);
+      if (random.nextInt(8) == 0) {                            // An exact square
+        final long[] s = words(randomValue(random, 64 + random.nextInt(128)), 3);
+        a = new WideInt.Wide(false, WideInt.multiply(s, s), 2 * (random.nextInt(400) - 200L));
+      }
+      final WideInt.Wide q = WideInt.sqrt(a);
+      final long lsb = Math.min(2 * q.lsbExponent(), a.lsbExponent()) - 200;
+      final BigInteger q2 = scaled(value(q.words()).pow(2), 2 * q.lsbExponent() - lsb);
+      final BigInteger exactA = scaled(value(a.words()), a.lsbExponent() - lsb);
+      assertThat(q2.subtract(exactA).abs().shiftLeft(199)).as("sqrt(%s)", a).isLessThan(exactA);
+    }
+  }
+
+  /** Positive values of 1 to 8 words with random exponents, including the powers of two and the values of all ones */
+  private static WideInt.Wide randomWide(Random random) {
+    final int length = 1 + random.nextInt(8);
+    final long[] words = switch (random.nextInt(6)) {
+      case 0 -> { final long[] w = new long[length]; w[random.nextInt(length)] = 1L << random.nextInt(64); yield w; }
+      case 1 -> { final long[] w = new long[length]; Arrays.fill(w, -1); w[length - 1] >>>= random.nextInt(64); yield w; }
+      case 2 -> factors(random, length).get(random.nextInt(24 * length));
+      default -> words(randomValue(random, 64 * length).setBit(random.nextInt(64 * length)), length);
+    };
+    if (WideInt.bitLength(words) == 0)
+      words[0] = 1;
+    return new WideInt.Wide(false, words, random.nextInt(2001) - 1000);
+  }
+
+  /** {@code value * 2^shift}, {@code shift >= 0} */
+  private static BigInteger scaled(BigInteger value, long shift) {
+    return value.shiftLeft((int)shift);
   }
 
   @Test

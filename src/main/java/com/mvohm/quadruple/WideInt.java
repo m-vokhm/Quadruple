@@ -468,38 +468,88 @@ final class WideInt {
   /**
    * @return {@code a / b} (with the given sign) before the rounding, for positive {@code a} and {@code b};
    * the relative error is less than {@code 2^-200}
+   * <p>
+   * {@code y = 1/B}, {@code B = b / 2^Lb} in {@code [1, 2)}, by Newton's method, {@code y <- y + y e}, {@code e = 1 - B y},
+   * each step with the needed width only: the initial {@code y} (from a {@code double}) has the relative error
+   * {@code |e| < 1.5 * 2^-52}; then {@code y} with 127 fractional bits (2 words), {@code |e| < 2^-102.5};
+   * then with 255 fractional bits (4 words), {@code |e| < 2^-204.5}. Since {@code e} is small, only its significant words
+   * are multiplied by {@code y}.
    */
   static Wide divide(Wide a, Wide b, boolean negative) {
     final int topA = bitLength(a.words()) - 1, topB = bitLength(b.words()) - 1;
     final long[] na = shifted(a.words(), 255 - topA, 4);      // a = na * 2^(a.lsb + topA - 255), na in [2^255, 2^256)
-    final long[] nb = shifted(b.words(), 255 - topB, 4);      // the same for b
-    final double estimate = 1 / ((nb[3] >>> 11) * 0x1p-52);   // 1 / (nb / 2^255), in (0.5, 1]
-    long[] y = shifted(new long[] {(long)(estimate * 0x1p62)}, 256 - 62, 5);  // y * 2^256
-    for (int i = 0; i < 2; i++) {                             // y = y (2 - b y): 53 -> 106 -> 212 bits
-      final long[] by = shifted(multiply(nb, y), -255, 5);    // b y * 2^256
-      final long[] t = {0, 0, 0, 0, 2};
-      subtractFrom(t, by);
-      y = shifted(multiply(y, t), -256, 5);
-    }
-    // a = na * 2^La, b = (nb / 2^255) * 2^(255 + Lb), a / b = na * (y / 2^256) * 2^(La - 255 - Lb)
-    return new Wide(negative, multiply(na, y), a.lsbExponent() + topA - 255 - 256 - 255 - (b.lsbExponent() + topB - 255));
-  }
+    final long[] nb = shifted(b.words(), 255 - topB, 4);      // B = nb / 2^255
+    final long y0 = (long)(1 / ((nb[3] >>> 11) * 0x1p-52) * 0x1p62);      // 1/B with 62 fractional bits, in (2^61, 2^62]
 
-  /** @return {@code sqrt(a)} before the rounding, for a positive {@code a}; the relative error is less than {@code 2^-200} */
+    // y1 = y0 + y0 e0, e0 = 1 - B y0, with B truncated to 127 fractional bits (B y0 has 189)
+    final long[] e0 = multiply(new long[] {nb[2], nb[3]}, new long[] {y0});
+    final boolean e0Negative = differenceFromPowerOfTwo(e0, 189);         // |e0| * 2^189 < 2^139
+    final long[] y1 = {0, y0 << 1};                           // y0 with 127 fractional bits (y < 2)
+    addOrSubtract(y1, shifted(multiply(new long[] {y0}, e0), -124, 2), e0Negative);   // y0 e0, 62 + 189 - 124 = 127
+
+    // y2 = y1 + y1 e1, e1 = 1 - B y1 (B y1 has 255 + 127 = 382 fractional bits)
+    final long[] e1 = multiply(nb, y1);
+    final boolean e1Negative = differenceFromPowerOfTwo(e1, 382);         // |e1| * 2^382 < 2^280
+    final long[] e1Upper = shifted(e1, -126, 3);              // |e1| with 256 fractional bits, < 2^154
+    final long[] y2 = shifted(y1, 128, 4);                   // y1 with 255 fractional bits
+    addOrSubtract(y2, shifted(multiply(y1, e1Upper), -128, 4), e1Negative);   // y1 e1, 127 + 256 - 128 = 255
+
+    // a = na * 2^La, b = (nb / 2^255) * 2^(255 + Lb), a / b = na * (y2 / 2^255) * 2^(La - 255 - Lb)
+    return new Wide(negative, multiply(na, y2), a.lsbExponent() + topA - 255 - 255 - 255 - (b.lsbExponent() + topB - 255));
+  } // static Wide divide(Wide a, Wide b, boolean negative) {
+
+  /**
+   * @return {@code sqrt(a)} before the rounding, for a positive {@code a}; the relative error is less than {@code 2^-200}
+   * <p>
+   * {@code sqrt(a) = m y 2^(k/2)}, {@code a = m 2^k}, {@code m} in {@code [1, 4)}, {@code y = 1/sqrt(m)} by Newton's method,
+   * {@code y <- y + y e / 2}, {@code e = 1 - m y^2}, like in {@link #divide(Wide, Wide, boolean)}: the relative error
+   * of {@code y}, {@code d}, becomes about {@code 1.5 d^2}: {@code 2^-52} for the initial {@code y}, {@code 2^-103.4}
+   * with 127 fractional bits, {@code 2^-206} with 255 fractional bits.
+   */
   static Wide sqrt(Wide a) {
     final int top = bitLength(a.words()) - 1;
     long k = a.lsbExponent() + top;                           // a = m * 2^k, m in [1, 2)
     final long[] m = shifted(a.words(), 256 - top + (k & 1), 5);         // m * 2^256, or 2m if k is odd, in [1, 4)
     k -= k & 1;
-    final double estimate = 1 / Math.sqrt(m[4] + (m[3] >>> 11) * 0x1p-53);   // 1 / sqrt(m), in (0.5, 1]
-    long[] y = shifted(new long[] {(long)(estimate * 0x1p62)}, 256 - 62, 5);  // y * 2^256
-    for (int i = 0; i < 2; i++) {                             // y = y (3 - m y^2) / 2: 53 -> 106 -> 212 bits
-      final long[] y2 = shifted(multiply(y, y), -256, 5);
-      final long[] t = {0, 0, 0, 0, 3};
-      subtractFrom(t, shifted(multiply(m, y2), -256, 5));
-      y = shifted(multiply(y, t), -257, 5);
-    }
-    return new Wide(false, multiply(m, y), k / 2 - 512);     // sqrt(a) = m / sqrt(m) * 2^(k/2)
+    final long y0 = (long)(1 / Math.sqrt(m[4] + (m[3] >>> 11) * 0x1p-53) * 0x1p62);   // 1/sqrt(m), 62 fractional bits
+
+    // y1 = y0 + y0 e0 / 2, e0 = 1 - m y0^2, with m truncated to 126 fractional bits (m y0^2 has 126 + 124 = 250)
+    final long[] e0 = multiply(shifted(m, -130, 2), multiply(new long[] {y0}, new long[] {y0}));
+    final boolean e0Negative = differenceFromPowerOfTwo(e0, 250);         // |e0| * 2^250 < 2^200
+    final long[] y1 = {0, y0 << 1};                           // y0 with 127 fractional bits (y < 2)
+    addOrSubtract(y1, shifted(multiply(new long[] {y0}, e0), -186, 2), e0Negative);    // y0 e0 / 2, 62 + 250 - 186 = 126 + 1
+
+    // y2 = y1 + y1 e1 / 2, e1 = 1 - m y1^2 (m with 254 fractional bits, y1^2 with 254, the product with 508)
+    final long[] e1 = multiply(shifted(m, -2, 4), multiply(y1, y1));
+    final boolean e1Negative = differenceFromPowerOfTwo(e1, 508);         // |e1| * 2^508 < 2^406
+    final long[] e1Upper = shifted(e1, -252, 3);              // |e1| with 256 fractional bits, < 2^154
+    final long[] y2 = shifted(y1, 128, 4);                   // y1 with 255 fractional bits
+    addOrSubtract(y2, shifted(multiply(y1, e1Upper), -129, 4), e1Negative);   // y1 e1 / 2, 127 + 256 - 129 = 254 + 1
+
+    return new Wide(false, multiply(m, y2), k / 2 - 256 - 255);           // sqrt(a) = m / sqrt(m) * 2^(k/2)
+  } // static Wide sqrt(Wide a) {
+
+  /**
+   * Replaces {@code p} by {@code |2^k - p|}, which must be less than {@code 2^(64 p.length - 1)}
+   * @return true if {@code p > 2^k}
+   */
+  private static boolean differenceFromPowerOfTwo(long[] p, int k) {
+    negate(p);                                                // -p modulo 2^(64 p.length)
+    final long[] power = new long[p.length];
+    power[k >>> 6] = 1L << (k & 63);
+    addTo(p, power);                                          // 2^k - p
+    final boolean negative = p[p.length - 1] < 0;
+    if (negative)
+      negate(p);
+    return negative;
+  }
+
+  /** Adds {@code y} to {@code x}, or subtracts it if {@code subtract} */
+  private static void addOrSubtract(long[] x, long[] y, boolean subtract) {
+    if (subtract)
+      subtractFrom(x, y);
+    else
+      addTo(x, y);
   }
 
   /**
