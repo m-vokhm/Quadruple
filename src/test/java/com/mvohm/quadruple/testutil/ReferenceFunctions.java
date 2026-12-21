@@ -335,6 +335,79 @@ public final class ReferenceFunctions {
     return sum.multiply(BigDecimal.valueOf(16));
   }
 
+  private static final ExactValue TINY_FACTOR = ExactValue.of(false, BigInteger.ONE, -800);
+  /** For greater {@code |x|}, {@code e^-|x|} is negligible in {@code sinh} and {@code cosh} */
+  private static final double HYPERBOLIC_LARGE = 200;
+
+  /** @return {@code {sinh(x), cosh(x), tanh(x)}} for a finite non-zero {@code x} */
+  public static ExactValue[] sinhCoshTanh(Quadruple x) {
+    final ExactValue ex = ExactValue.of(x);
+    if (ex.binaryExponent() < -TINY_RATIO) {                  // x + x^3/6, 1 + x^2/2, x - x^3/3
+      final ExactValue d = ex.multiply(TINY_FACTOR);
+      return new ExactValue[] {ex.add(d), ONE.add(ex.multiply(ex).multiply(HALF)), ex.subtract(d)};
+    }
+    if (Math.abs(x.doubleValue()) > HYPERBOLIC_LARGE) {      // e^|x| / 2, tanh = ±(1 - 2e^-2|x|)
+      final ExactValue half = exp(abs(x)).multiply(HALF);
+      final ExactValue tanh = ONE.subtract(ExactValue.of(false, BigInteger.ONE, -500));
+      return new ExactValue[] {x.isNegative() ? half.negate() : half, half, x.isNegative() ? tanh.negate() : tanh};
+    }
+    final BigDecimal e = expBig(exactBigDecimal(x)), inverse = BigDecimal.ONE.divide(e, TRIG_MC);
+    final BigDecimal sinh = e.subtract(inverse, TRIG_MC), cosh = e.add(inverse, TRIG_MC);
+    return new ExactValue[] {toExact(sinh.divide(BigDecimal.valueOf(2))), toExact(cosh.divide(BigDecimal.valueOf(2))),
+                             toExact(sinh.divide(cosh, TRIG_MC))};
+  }
+
+  /** @return {@code asinh(x)} for a finite non-zero {@code x} */
+  public static ExactValue asinh(Quadruple x) {
+    final ExactValue ex = ExactValue.of(x);
+    if (ex.binaryExponent() < -TINY_RATIO)                    // x - x^3/6
+      return ex.subtract(ex.multiply(TINY_FACTOR));
+    final ExactValue result;
+    if (ex.binaryExponent() > TINY_RATIO)                     // log(2|x|) + 1/(4x^2)
+      result = toExact(ln(abs(ex).multiply(ExactValue.of(2))).add(NUDGE));
+    else {
+      final BigDecimal y = exactBigDecimal(x).abs();
+      result = toExact(ln(toExact(y.add(y.multiply(y).add(BigDecimal.ONE).sqrt(TRIG_MC)))));
+    }
+    return x.isNegative() ? result.negate() : result;
+  }
+
+  /** @return {@code acosh(x)} for a finite {@code x > 1} */
+  public static ExactValue acosh(Quadruple x) {
+    final ExactValue ex = ExactValue.of(x);
+    if (ex.binaryExponent() > TINY_RATIO)                     // log(2x) - 1/(4x^2)
+      return toExact(ln(ex.multiply(ExactValue.of(2))).subtract(NUDGE));
+    final BigDecimal y = exactBigDecimal(x);
+    return toExact(ln(toExact(y.add(y.multiply(y).subtract(BigDecimal.ONE).sqrt(TRIG_MC)))));
+  }
+
+  /** @return {@code atanh(x)} for a non-zero {@code |x| < 1} */
+  public static ExactValue atanh(Quadruple x) {
+    final ExactValue ex = ExactValue.of(x);
+    if (ex.binaryExponent() < -TINY_RATIO)                    // x + x^3/3
+      return ex.add(ex.multiply(TINY_FACTOR));
+    final BigDecimal y = exactBigDecimal(x);
+    final BigDecimal ratio = BigDecimal.ONE.add(y).divide(BigDecimal.ONE.subtract(y), TRIG_MC);
+    return toExact(ln(toExact(ratio)).divide(BigDecimal.valueOf(2)));
+  }
+
+  private static ExactValue abs(ExactValue v) {
+    return v.isNegative() ? v.negate() : v;
+  }
+
+  /** @return {@code exp(v)} for {@code |v| <= 200} with 600 digits: Taylor's series of {@code v/2^12}, squared 12 times */
+  private static BigDecimal expBig(BigDecimal v) {
+    final BigDecimal r = v.divide(BigDecimal.valueOf(4096));
+    BigDecimal sum = BigDecimal.ONE, term = BigDecimal.ONE;
+    for (int n = 1; term.abs().compareTo(new BigDecimal("1e-640")) > 0; n++) {
+      term = term.multiply(r, TRIG_MC).divide(BigDecimal.valueOf(n), TRIG_MC);
+      sum = sum.add(term, TRIG_MC);
+    }
+    for (int i = 0; i < 12; i++)
+      sum = sum.multiply(sum, TRIG_MC);
+    return sum;
+  }
+
   private static BigDecimal exactBigDecimal(Quadruple x) {
     return ExactValue.of(x).toBigDecimal();
   }

@@ -271,6 +271,22 @@ final class WideInt {
     return new Wide(false, multiply(m, y), k / 2 - 512);     // sqrt(a) = m / sqrt(m) * 2^(k/2)
   }
 
+  /**
+   * @return {@code a + b}, or {@code a - b} for {@code a >= b}, of positive values (signs are ignored),
+   * with 320 bits below the top of the greater one, truncated
+   */
+  static Wide addPositive(Wide a, Wide b, boolean subtract) {
+    final long top = Math.max(a.lsbExponent() + bitLength(a.words()), b.lsbExponent() + bitLength(b.words()));
+    final long lsb = top - 320;
+    final long[] result = shifted(a.words(), a.lsbExponent() - lsb, 6);
+    final long[] other = shifted(b.words(), b.lsbExponent() - lsb, 6);
+    if (subtract)
+      subtractFrom(result, other);
+    else
+      addTo(result, other);
+    return new Wide(false, result, lsb);
+  }
+
   /** @return the number of significant bits of the value, 0 for 0 */
   static int bitLength(long[] x) {
     for (int j = x.length - 1; j >= 0; j--)

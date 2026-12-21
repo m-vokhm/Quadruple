@@ -41,7 +41,8 @@ import static com.mvohm.quadruple.Quadruple.EXPONENT_OF_MAX_VALUE;
  * {@link #fma(Quadruple, Quadruple, Quadruple) fma}, {@link #hypot(Quadruple, Quadruple) hypot},
  * {@link #cbrt(Quadruple) cbrt} and the constants are exact or correctly rounded (to the nearest, ties away from zero).
  * The transcendental functions ({@link #exp(Quadruple) exp}, {@link #log(Quadruple) log},
- * {@link #pow(Quadruple, Quadruple) pow}, {@link #sin(Quadruple) sin}, {@link #atan(Quadruple) atan}, etc.)
+ * {@link #pow(Quadruple, Quadruple) pow}, {@link #sin(Quadruple) sin}, {@link #atan(Quadruple) atan},
+ * {@link #sinh(Quadruple) sinh}, etc.)
  * are almost correctly rounded:
  * the result is the nearest {@code Quadruple} value, unless the exact value is closer than {@code 1e-15} ulp
  * to the midpoint between two adjacent values, in which case it may be either of them
@@ -846,6 +847,138 @@ public final class QuadMath {
    */
   public static QuadValue atan2(QuadValue y, QuadValue x) {
     return new QuadValue(InverseTrigonometry.atan2(new Quadruple(), new Quadruple(y), new Quadruple(x)));
+  }
+
+  /* ***********************************************************************************
+   ****** Hyperbolic functions ********************************************************
+   *********************************************************************************** */
+
+  /**
+   * Returns the hyperbolic sine of {@code x}, like {@link Math#sinh(double)}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN, the result is NaN; {@code sinh(±0)} is {@code ±0}, {@code sinh(±infinity)} is {@code ±infinity};
+   * the result overflows to an infinity for {@code |x| > ~1.4885e9}.
+   * @param x the argument
+   * @return a new instance with the hyperbolic sine of {@code x}
+   */
+  public static Quadruple sinh(Quadruple x) {
+    return Hyperbolic.compute(new Quadruple(), x, Hyperbolic.SINH);
+  }
+
+  /**
+   * Returns the hyperbolic sine of {@code x}, almost correctly rounded, see {@link #sinh(Quadruple)}.
+   * @param x the argument
+   * @return the hyperbolic sine of {@code x}
+   */
+  public static QuadValue sinh(QuadValue x) {
+    return new QuadValue(Hyperbolic.compute(new Quadruple(), new Quadruple(x), Hyperbolic.SINH));
+  }
+
+  /**
+   * Returns the hyperbolic cosine of {@code x}, like {@link Math#cosh(double)}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN, the result is NaN; {@code cosh(±0)} is 1, {@code cosh(±infinity)} is {@code +infinity};
+   * the result overflows to infinity for {@code |x| > ~1.4885e9}.
+   * @param x the argument
+   * @return a new instance with the hyperbolic cosine of {@code x}
+   */
+  public static Quadruple cosh(Quadruple x) {
+    return Hyperbolic.compute(new Quadruple(), x, Hyperbolic.COSH);
+  }
+
+  /**
+   * Returns the hyperbolic cosine of {@code x}, almost correctly rounded, see {@link #cosh(Quadruple)}.
+   * @param x the argument
+   * @return the hyperbolic cosine of {@code x}
+   */
+  public static QuadValue cosh(QuadValue x) {
+    return new QuadValue(Hyperbolic.compute(new Quadruple(), new Quadruple(x), Hyperbolic.COSH));
+  }
+
+  /**
+   * Returns the hyperbolic tangent of {@code x}, like {@link Math#tanh(double)}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN, the result is NaN; {@code tanh(±0)} is {@code ±0}, {@code tanh(±infinity)} is {@code ±1}.
+   * @param x the argument
+   * @return a new instance with the hyperbolic tangent of {@code x}
+   */
+  public static Quadruple tanh(Quadruple x) {
+    return Hyperbolic.compute(new Quadruple(), x, Hyperbolic.TANH);
+  }
+
+  /**
+   * Returns the hyperbolic tangent of {@code x}, almost correctly rounded, see {@link #tanh(Quadruple)}.
+   * @param x the argument
+   * @return the hyperbolic tangent of {@code x}
+   */
+  public static QuadValue tanh(QuadValue x) {
+    return new QuadValue(Hyperbolic.compute(new Quadruple(), new Quadruple(x), Hyperbolic.TANH));
+  }
+
+  /**
+   * Returns the inverse hyperbolic sine of {@code x}, {@code log(x + sqrt(x^2 + 1))}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN, the result is NaN; {@code asinh(±0)} is {@code ±0}, {@code asinh(±infinity)} is {@code ±infinity}.
+   * @param x the argument
+   * @return a new instance with the inverse hyperbolic sine of {@code x}
+   */
+  public static Quadruple asinh(Quadruple x) {
+    return Hyperbolic.compute(new Quadruple(), x, Hyperbolic.ASINH);
+  }
+
+  /**
+   * Returns the inverse hyperbolic sine of {@code x}, almost correctly rounded, see {@link #asinh(Quadruple)}.
+   * @param x the argument
+   * @return the inverse hyperbolic sine of {@code x}
+   */
+  public static QuadValue asinh(QuadValue x) {
+    return new QuadValue(Hyperbolic.compute(new Quadruple(), new Quadruple(x), Hyperbolic.ASINH));
+  }
+
+  /**
+   * Returns the inverse hyperbolic cosine of {@code x}, {@code log(x + sqrt(x^2 - 1))}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN or less than 1, the result is NaN; {@code acosh(1)} is {@code +0}, {@code acosh(+infinity)} is {@code +infinity}.
+   * @param x the argument
+   * @return a new instance with the inverse hyperbolic cosine of {@code x}
+   */
+  public static Quadruple acosh(Quadruple x) {
+    return Hyperbolic.compute(new Quadruple(), x, Hyperbolic.ACOSH);
+  }
+
+  /**
+   * Returns the inverse hyperbolic cosine of {@code x}, almost correctly rounded, see {@link #acosh(Quadruple)}.
+   * @param x the argument
+   * @return the inverse hyperbolic cosine of {@code x}
+   */
+  public static QuadValue acosh(QuadValue x) {
+    return new QuadValue(Hyperbolic.compute(new Quadruple(), new Quadruple(x), Hyperbolic.ACOSH));
+  }
+
+  /**
+   * Returns the inverse hyperbolic tangent of {@code x}, {@code log((1 + x) / (1 - x)) / 2}.
+   * <p>
+   * The result is almost correctly rounded: the error is less than {@code 0.5 + 1e-15} ulp, see the class description.
+   * If {@code x} is NaN or {@code |x| > 1}, the result is NaN; {@code atanh(±0)} is {@code ±0}, {@code atanh(±1)} is {@code ±infinity}.
+   * @param x the argument
+   * @return a new instance with the inverse hyperbolic tangent of {@code x}
+   */
+  public static Quadruple atanh(Quadruple x) {
+    return Hyperbolic.compute(new Quadruple(), x, Hyperbolic.ATANH);
+  }
+
+  /**
+   * Returns the inverse hyperbolic tangent of {@code x}, almost correctly rounded, see {@link #atanh(Quadruple)}.
+   * @param x the argument
+   * @return the inverse hyperbolic tangent of {@code x}
+   */
+  public static QuadValue atanh(QuadValue x) {
+    return new QuadValue(Hyperbolic.compute(new Quadruple(), new Quadruple(x), Hyperbolic.ATANH));
   }
 
   /* ***********************************************************************************

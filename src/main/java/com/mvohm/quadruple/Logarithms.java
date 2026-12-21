@@ -150,6 +150,30 @@ final class Logarithms {
   } // static Wide log1pWide(Quadruple x) {
 
   /**
+   * @return {@code log(x)} for a positive {@code x} given as a {@code Wide} (its sign is ignored), with 192 fractional bits;
+   * {@code x} is truncated to 193 bits
+   */
+  static Wide logWide(Wide x) {
+    final int top = bitLength(x.words()) - 1;
+    return logWide(x.lsbExponent() + top, shifted(x.words(), 192 - top, 4), 3);
+  }
+
+  /**
+   * @return {@code log(1 + x)} for a positive {@code x} given as a {@code Wide} (its sign is ignored); for {@code x < 1/128},
+   * with the relative precision of {@code x}, otherwise with 192 fractional bits
+   */
+  static Wide log1pWide(Wide x) {
+    final long[] t = shifted(x.words(), x.lsbExponent() + 192, 4);   // x with 192 fractional bits, truncated
+    if (t[3] == 0 && t[2] >>> 57 == 0) {                      // x < 1/128: x * (1 - x * S(x))
+      final int top = bitLength(x.words()) - 1;
+      final long[] significand = shifted(x.words(), 191 - top, 3);     // The upper 192 bits of x
+      return new Wide(false, multiply(significand, oneMinusTS(WideInt.words(t, 0, 3), false, NEAR_ONE_SERIES_LAST)),
+                      x.lsbExponent() + top - 191 - 192);
+    }
+    return logWide(addPositive(x, new Wide(false, new long[] {1}, 0), false));
+  }
+
+  /**
    * @return {@code log(2^e * m)} before the rounding, with {@code 64 * w} fractional bits
    * (its relative precision is that for {@code x} close to 1)
    * @param m {@code w + 1} words, {@code 1 <= m < 2} with {@code 64 * w} fractional bits
