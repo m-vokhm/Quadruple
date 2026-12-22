@@ -210,7 +210,7 @@ final class Division {
    * @param x an unsigned 64-bit value
    */
   private static long multiplyHighByDigit(long digit, long x) {
-    return Math.multiplyHigh(digit, x) + (x >> 63 & digit);
+    return MultiplyHigh.multiplyHighByNonNegative(digit, x);
   } // private static long multiplyHighByDigit(long digit, long x) {
 
   /**

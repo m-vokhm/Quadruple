@@ -3,6 +3,28 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.7.0 (2026-12)
+
+The jar is a multi-release one: on Java 21 and later, the higher half of the unsigned product of 64-bit values
+is computed by `Math.unsignedMultiplyHigh()`, an intrinsic of the JIT compiler (a single instruction on x86-64),
+instead of its emulation with `Math.multiplyHigh()`. The results are the same, bit for bit; the API is the same,
+Java 17 is still enough. On Java 21 the operations that rely on such products are faster:
+
+| Operation | 1.6.1 | 1.7.0 |
+|---|---|---|
+| `multiply` | 18.1 ns | 16.7 ns |
+| `divide` | 27.4 ns | 25.7 ns |
+| `toString()` | 161 ns | 150 ns |
+| `exp`, `log` | 301, 379 ns | 280, 359 ns |
+| `pow` | 1.49 µs | 1.34 µs |
+| `sin`, `cos`, `tan` | 561, 573, 777 ns | 486, 496, 669 ns |
+| `atan`, `asin` | 585, 946 ns | 506, 862 ns |
+
+The other operations (addition, subtraction, square root, parsing) are the same.
+Only one small package-private class differs between the versions; the tests run on both
+(`mvn verify` runs them again on the jar, where Java 21 uses the classes of `META-INF/versions/21`).
+The sources jar contains the sources for Java 21 in `META-INF/versions/21`, as the main jar contains their classes.
+
 ## 1.6.1 (2026-12)
 
 The functions of `QuadMath` are faster, most of them about twice. Their results are the same, bit for bit;

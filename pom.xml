@@ -6,7 +6,7 @@
   
   <groupId>com.mvohm.quadruple</groupId>
   <artifactId>Quadruple</artifactId>
-  <version>1.6.1</version>
+  <version>1.7.0-SNAPSHOT</version>
   <name>Quadruple, 128-bit floating-point arithmetics</name>
   <url>https://github.com/m-vokhm/Quadruple</url>
   <description>128-bit floating-point arithmetics</description>
@@ -82,35 +82,103 @@
           <excludedGroups>${test.excludedGroups}</excludedGroups>
 
         </configuration>
+        <executions>
+          <!-- The same tests on the multi-release JAR: run on Java 21+, they test the classes of META-INF/versions/21,
+               which the tests on target/classes don't see -->
+          <execution>
+            <id>test-multi-release-jar</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <classesDirectory>${project.build.directory}/${project.build.finalName}.jar</classesDirectory>
+              <reportsDirectory>${project.build.directory}/surefire-reports-jar</reportsDirectory>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
           <release>17</release>
+          <!-- As before 3.13.0: package-info.java contains only the javadoc -->
+          <createMissingPackageInfoClass>false</createMissingPackageInfoClass>
         </configuration>
+        <executions>
+          <!-- Multi-release JAR: the classes of src/main/java21 replace those of src/main/java on Java 21+ -->
+          <execution>
+            <id>compile-java21</id>
+            <phase>compile</phase>
+            <goals>
+              <goal>compile</goal>
+            </goals>
+            <configuration>
+              <release>21</release>
+              <compileSourceRoots>
+                <compileSourceRoot>${project.basedir}/src/main/java21</compileSourceRoot>
+              </compileSourceRoots>
+              <multiReleaseOutput>true</multiReleaseOutput>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
-      
-      <!-- ++ 21.06.21 16:44:21 To add source -->
+
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-source-plugin</artifactId>
-        <version>3.2.1</version>
+        <artifactId>maven-jar-plugin</artifactId>
         <executions>
           <execution>
-            <id>attach-sources</id>
+            <id>default-jar</id>
+            <configuration>
+              <archive>
+                <manifestEntries>
+                  <Multi-Release>true</Multi-Release>
+                </manifestEntries>
+              </archive>
+            </configuration>
+          </execution>
+          <!-- The sources, laid out as the classes: those for Java 21 in META-INF/versions/21 (see copy-sources) -->
+          <execution>
+            <id>sources-jar</id>
+            <phase>package</phase>
             <goals>
               <goal>jar</goal>
             </goals>
+            <configuration>
+              <classifier>sources</classifier>
+              <classesDirectory>${project.build.directory}/sources-jar</classesDirectory>
+            </configuration>
           </execution>
         </executions>
-      </plugin>      
+      </plugin>
       
       <!-- ++ 21.06.21 16:44:21 To add JavaDoc -->
       <plugin>
         <artifactId>maven-resources-plugin</artifactId>
         <version>3.3.1</version>
         <executions>
+          <!-- The sources for the sources jar (see sources-jar): maven-source-plugin can't add those for Java 21 -->
+          <execution>
+            <id>copy-sources</id>
+            <phase>prepare-package</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/sources-jar</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>src/main/java</directory>
+                </resource>
+                <resource>
+                  <directory>src/main/java21</directory>
+                  <targetPath>META-INF/versions/21</targetPath>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
           <execution>
             <id>copy-javadoc-css</id>
             <phase>prepare-package</phase>
@@ -167,7 +235,7 @@
         
         <plugin>
           <artifactId>maven-compiler-plugin</artifactId>
-          <version>3.7.0</version>
+          <version>3.13.0</version>
         </plugin>
       
         <plugin>

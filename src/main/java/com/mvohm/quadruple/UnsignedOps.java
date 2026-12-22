@@ -28,10 +28,10 @@ final class UnsignedOps {
 
   /**
    * Returns the higher 64 bits of the unsigned 128-bit product of two unsigned 64-bit values
-   * (the same as {@code Math.unsignedMultiplyHigh()} of Java 18+)
+   * (the same as {@code Math.unsignedMultiplyHigh()} of Java 18+, which is used for Java 21+, see {@link MultiplyHigh})
    */
   static long unsignedMultiplyHigh(long x, long y) {
-    return Math.multiplyHigh(x, y) + ((x >> 63) & y) + ((y >> 63) & x);
+    return MultiplyHigh.unsignedMultiplyHigh(x, y);
   } // static long unsignedMultiplyHigh(long x, long y) {
 
   /**
