@@ -75,6 +75,14 @@ final class Logarithms {
   private static final int NEAR_ONE_SERIES_NARROW = 12;
   /** The same for {@code |t| <= 1/512}: the absolute errors are multiplied by {@code t^n < 2^-81}, the result is greater than {@code 2^-8} */
   private static final int SERIES_NARROW = 9;
+  /**
+   * The same for 256 fractional bits, the steps with 3 words (the errors less than {@code 2^-191}) and with 2 words
+   * (less than {@code 2^-127}): for {@code |t| < 1/128}, the errors are multiplied by {@code t^(n-1)}, less than
+   * {@code 2^-77} and {@code 2^-140} relative to the result
+   */
+  private static final int NEAR_ONE_SERIES_THREE_WORDS_WIDE = 12, NEAR_ONE_SERIES_TWO_WORDS_WIDE = 21;
+  /** The same for {@code |t| <= 1/512}: the absolute errors are multiplied by {@code t^n}, less than {@code 2^-81} and {@code 2^-153} */
+  private static final int SERIES_THREE_WORDS_WIDE = 9, SERIES_TWO_WORDS_WIDE = 17;
   /** For {@code x} with greater exponents of the LSB, {@code log1p(x) == log(x)}: {@code 1/x < 2^-428} is negligible */
   private static final long LOG1P_NEGLIGIBLE_ONE_EXPONENT = 300;
 
@@ -141,7 +149,8 @@ final class Logarithms {
     final long p = unpack(x, s);
     if (Math.abs(x.doubleValue()) < LOG1P_SERIES_LIMIT) {     // x * (1 - x * S(x))
       final long[] t = shifted(s, p + 192, 3);                // |x| with 192 fractional bits
-      return new Wide(x.negative, multiply(s, oneMinusTS(t, x.negative, NEAR_ONE_SERIES_LAST, NEAR_ONE_SERIES_NARROW)), p - 192);
+      final long[] ts = oneMinusTS(t, x.negative, NEAR_ONE_SERIES_LAST, WideInt.NO_NARROW_STEPS, NEAR_ONE_SERIES_NARROW);
+      return new Wide(x.negative, multiply(s, ts), p - 192);
     }
     if (p > LOG1P_NEGLIGIBLE_ONE_EXPONENT)                    // x > 2^428, 1 is negligible
       return logWide(x, NATURAL);
@@ -176,7 +185,7 @@ final class Logarithms {
       final int top = bitLength(x.words()) - 1;
       final long[] significand = shifted(x.words(), 191 - top, 3);     // The upper 192 bits of x
       return new Wide(false, multiply(significand, oneMinusTS(WideInt.words(t, 0, 3), false, NEAR_ONE_SERIES_LAST,
-                                                                 NEAR_ONE_SERIES_NARROW)),
+                                                                 WideInt.NO_NARROW_STEPS, NEAR_ONE_SERIES_NARROW)),
                       x.lsbExponent() + top - 191 - 192);
     }
     return logWide(addPositive(x, new Wide(false, new long[] {1}, 0), false));
@@ -200,8 +209,9 @@ final class Logarithms {
         negate(d);
       final long[] t = WideInt.words(d, 0, w);
       final int lastTerm = w == 3 ? NEAR_ONE_SERIES_LAST : NEAR_ONE_SERIES_LAST_WIDE;
-      final int narrowFrom = w == 3 ? NEAR_ONE_SERIES_NARROW : WideInt.NO_NARROW_STEPS;
-      return new Wide(tNegative, multiply(t, oneMinusTS(t, tNegative, lastTerm, narrowFrom)), -128 * w);
+      final long[] ts = w == 3 ? oneMinusTS(t, tNegative, lastTerm, WideInt.NO_NARROW_STEPS, NEAR_ONE_SERIES_NARROW)
+                               : oneMinusTS(t, tNegative, lastTerm, NEAR_ONE_SERIES_THREE_WORDS_WIDE, NEAR_ONE_SERIES_TWO_WORDS_WIDE);
+      return new Wide(tNegative, multiply(t, ts), -128 * w);
     }
 
     int j = (int)(((m[w - 1] >>> 55) + 1) >>> 1);             // round((m - 1) * 256)
@@ -226,8 +236,9 @@ final class Logarithms {
       negate(sum);
     addTo(sum, WideInt.words(w == 3 ? LOGARITHMS : LOGARITHMS_WIDE, w * j, w));
     final int lastTerm = w == 3 ? SERIES_LAST : SERIES_LAST_WIDE;
-    final int narrowFrom = w == 3 ? SERIES_NARROW : WideInt.NO_NARROW_STEPS;
-    final long[] log1p = multiply(t, oneMinusTS(t, tNegative, lastTerm, narrowFrom));        // 128 * w fractional bits, < 2^-8
+    final long[] ts = w == 3 ? oneMinusTS(t, tNegative, lastTerm, WideInt.NO_NARROW_STEPS, SERIES_NARROW)
+                             : oneMinusTS(t, tNegative, lastTerm, SERIES_THREE_WORDS_WIDE, SERIES_TWO_WORDS_WIDE);
+    final long[] log1p = multiply(t, ts);        // 128 * w fractional bits, < 2^-8
     final long[] log1pFraction = upperHalf(log1p, w);
     if (tNegative) subtractFrom(sum, log1pFraction);
     else           addTo(sum, log1pFraction);
@@ -245,9 +256,9 @@ final class Logarithms {
   }
 
   /** @return {@code 1 - t * S(t)}, {@code w + 1} words with {@code 64 * w} fractional bits, for {@code |t| < 1/128}, {@code w = t.length} */
-  private static long[] oneMinusTS(long[] t, boolean tNegative, int lastTerm, int narrowFrom) {
+  private static long[] oneMinusTS(long[] t, boolean tNegative, int lastTerm, int threeWordsFrom, int twoWordsFrom) {
     final int w = t.length;
-    final long[] ts = upperHalf(multiply(t, series(t, !tNegative, lastTerm, narrowFrom)), w);
+    final long[] ts = upperHalf(multiply(t, series(t, !tNegative, lastTerm, threeWordsFrom, twoWordsFrom)), w);
     final long[] factor = one(w);
     if (tNegative) addTo(factor, ts);
     else           subtractFrom(factor, ts);
@@ -256,12 +267,12 @@ final class Logarithms {
 
   /**
    * @return {@code S = 1/2 + r/3 + r^2/4 + ... + r^(lastTerm - 2)/lastTerm}, with {@code 64 * r.length} fractional bits,
-   * for {@code |r| < 1/128} (here {@code r = -t}), by Horner's scheme, the steps from {@code 1/narrowFrom} with 128 fractional
-   * bits; all partial sums are positive
+   * for {@code |r| < 1/128} (here {@code r = -t}), by Horner's scheme, the steps from {@code 1/threeWordsFrom} with 3 words
+   * (for 4-word {@code r}), from {@code 1/twoWordsFrom} with 2 words; all partial sums are positive
    */
-  private static long[] series(long[] r, boolean negative, int lastTerm, int narrowFrom) {
+  private static long[] series(long[] r, boolean negative, int lastTerm, int threeWordsFrom, int twoWordsFrom) {
     return WideInt.series(r, r.length == 3 ? INVERSES : INVERSES_WIDE, FIRST_INVERSE,
-                          FIRST_INVERSE, lastTerm, 1, negative, narrowFrom);
+                          FIRST_INVERSE, lastTerm, 1, negative, threeWordsFrom, twoWordsFrom);
   }
 
   /** @return words {@code w..2w-1} of the product (the fractional product truncated to {@code w} words) */

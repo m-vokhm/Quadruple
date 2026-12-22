@@ -37,12 +37,17 @@ final class MathTestHelper {
    * and inexact references)
    */
   static void checkInternalError(WideInt.Wide wide, ExactValue exact, Quadruple rounded, String context) {
+    checkInternalError(wide, exact, rounded, MAX_LOG2_ERROR, context);
+  }
+
+  /** The same with the given threshold, {@code 2^maxLog2Error} ulp */
+  static void checkInternalError(WideInt.Wide wide, ExactValue exact, Quadruple rounded, int maxLog2Error, String context) {
     if (rounded.isInfinite() || rounded.isZero() || !exact.isExact()) return;
     final ExactValue difference = value(wide).subtract(exact);
     if (difference.isZero()) return;
     final long ulpExponent = ExactValue.of(QuadMath.ulp(rounded)).binaryExponent();
     assertThat(difference.binaryExponent() - ulpExponent).as(context + ": log2 of the internal error in ulps")
-      .isLessThan(MAX_LOG2_ERROR);
+      .isLessThan(maxLog2Error);
   }
 
   /** @return the exact value of {@code wide} */

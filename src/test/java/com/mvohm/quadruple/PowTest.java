@@ -15,7 +15,7 @@ import com.mvohm.quadruple.testutil.ExactValue;
 import com.mvohm.quadruple.testutil.ReferenceFunctions;
 
 /**
- * {@code QuadMath.pow}: almost correctly rounded (ε = 1e-15 ulp), the internal error less than {@code 2^-50} ulp;
+ * {@code QuadMath.pow}: almost correctly rounded (ε = 1e-15 ulp), the internal error less than {@code 2^-85} ulp (256 bits inside);
  * for integer {@code y}, exact results and midpoints are rounded correctly (ε = 0); the same for {@code Quadruple}
  * and {@code QuadValue}, the arguments unchanged; {@code pow(x, long)} is the same as {@code pow(x, Quadruple)};
  * the special cases are the same as those of {@code Math.pow}.
@@ -24,6 +24,8 @@ public class PowTest {
 
   /** Beyond this, {@code |y log2|x||} surely overflows or underflows: the reference is not computed */
   private static final double LOG2_LIMIT = 2.2e9;
+  /** The internal error must be less than {@code 2^MAX_LOG2_ERROR} ulp (measured: {@code 2^-91}) */
+  private static final int MAX_LOG2_ERROR = -85;
 
   @ParameterizedTest
   @MethodSource("com.mvohm.quadruple.testdata.PowData#arguments")
@@ -43,7 +45,7 @@ public class PowTest {
     assertCorrectlyRounded(actual, exact, tie ? 0 : EPSILON, context);
     final WideInt.Wide wide = Powers.powWide(x, y);
     if (wide != null)
-      checkInternalError(new WideInt.Wide(exact.isNegative(), wide.words(), wide.lsbExponent()), exact, actual, context);
+      checkInternalError(new WideInt.Wide(exact.isNegative(), wide.words(), wide.lsbExponent()), exact, actual, MAX_LOG2_ERROR, context);
   }
 
   @Test

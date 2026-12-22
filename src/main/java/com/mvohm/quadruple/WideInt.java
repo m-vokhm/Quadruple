@@ -231,7 +231,7 @@ final class WideInt {
     return new long[] {w2, hi};
   } // private static long[] multiply2x2Upper(long[] a, long[] b) {
 
-  /** For {@link #series(long[], long[], int, int, int, int, boolean, int)}: no steps with 128 fractional bits */
+  /** For {@link #series(long[], long[], int, int, int, int, boolean, int, int)}: no steps with fewer words */
   static final int NO_NARROW_STEPS = Integer.MAX_VALUE;
 
   /**
@@ -240,8 +240,9 @@ final class WideInt {
    * each product is truncated to {@code w} words, as with {@link #multiplyFractions(long[], long[])}.
    * <p>
    * The computation is unrolled, in local variables, without arrays and without branches on the carries.
-   * The steps with {@code n >= narrowFrom} (the first of them gives {@code c(last)}) may be computed with 128 fractional
-   * bits (the upper 2 words of {@code x} and of the coefficients): the errors of such steps, less than {@code 2^-127},
+   * The steps with greater {@code n} (the first of them gives {@code c(last)}) may be computed with fewer words,
+   * the upper words of {@code x} and of the coefficients: with 3 words (for {@code w = 4}) for {@code n >= threeWordsFrom},
+   * with 2 words for {@code n >= twoWordsFrom}; the errors of such steps, less than {@code 2^-191} and {@code 2^-127},
    * are multiplied by the powers of {@code x} in the result.
    *
    * @param x the variable, {@code w} words
@@ -251,26 +252,38 @@ final class WideInt {
    * @param last the {@code n} of the last term, {@code last = first + k * step}
    * @param step the difference of {@code n} of the adjacent terms
    * @param subtract if true, the terms alternate ({@code -x}), otherwise all are added
-   * @param narrowFrom the least {@code n} of the steps with 128 fractional bits ({@code w = 3} only),
-   *        or {@link #NO_NARROW_STEPS}
+   * @param threeWordsFrom the least {@code n} of the steps with 3 words ({@code w = 4} only), or {@link #NO_NARROW_STEPS}
+   * @param twoWordsFrom the least {@code n} of the steps with 2 words, or {@link #NO_NARROW_STEPS};
+   *        for {@code w = 4}, only the steps with 3 words may be computed with 2 words
    * @return the sum, {@code w} words (modulo {@code 2^(64 w)}; the partial sums are expected to be positive)
    */
   static long[] series(long[] x, long[] table, int tableFirst, int first, int last, int step,
-                       boolean subtract, int narrowFrom) {
-    return x.length == 3 ? series3(x, table, tableFirst, first, last, step, subtract, narrowFrom)
-                         : series4(x, table, tableFirst, first, last, step, subtract);
+                       boolean subtract, int threeWordsFrom, int twoWordsFrom) {
+    return x.length == 3 ? series3(x, table, 3, tableFirst, first, last, step, subtract, twoWordsFrom)
+                         : series4(x, table, tableFirst, first, last, step, subtract, threeWordsFrom, twoWordsFrom);
   }
 
-  /** {@link #series(long[], long[], int, int, int, int, boolean, int)} for 3 words */
-  private static long[] series3(long[] x, long[] table, int tableFirst, int first, int last, int step,
-                                boolean subtract, int narrowFrom) {
+  /** {@link #series(long[], long[], int, int, int, int, boolean, int, int)} without the steps with 3 words */
+  static long[] series(long[] x, long[] table, int tableFirst, int first, int last, int step,
+                       boolean subtract, int twoWordsFrom) {
+    return series(x, table, tableFirst, first, last, step, subtract, NO_NARROW_STEPS, twoWordsFrom);
+  }
+
+  /**
+   * {@link #series(long[], long[], int, int, int, int, boolean, int, int)} for 3 words; the coefficients are
+   * the upper 3 words of the entries of {@code table}, {@code stride} words each (3, or 4 for the steps of a 4-word series)
+   */
+  private static long[] series3(long[] x, long[] table, int stride, int tableFirst, int first, int last, int step,
+                                boolean subtract, int twoWordsFrom) {
     final long x0 = x[0], x1 = x[1], x2 = x[2];
+    final int offset = stride - 3;
     long lo, hi, s, t, w1, w2, w3, w4, s0, s1, s2;
-    int n = last, i = 3 * (last - tableFirst);
-    if (n >= narrowFrom) {                                     // The steps with 128 bits: (s1, s2) and (x1, x2)
+    int n = last, i = stride * (last - tableFirst) + offset;
+    if (n >= twoWordsFrom) {                                   // The steps with 128 bits: (s1, s2) and (x1, x2)
       s1 = table[i + 1];
       s2 = table[i + 2];
-      while ((n -= step) >= narrowFrom) {
+      final int narrowLast = Math.max(twoWordsFrom, first);   // The least n of the steps with 128 bits
+      while ((n -= step) >= narrowLast) {
         // (p1, p2) = the upper 2 words of (x1, x2) * (s1, s2), as in multiply2x2Upper
         hi = unsignedMultiplyHigh(x1, s1);
         lo = x1 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x1, s2) + branchlessCarry(lo, hi, s);  w1 = s;
@@ -280,7 +293,7 @@ final class WideInt {
         lo = x2 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s2) + branchlessCarry(lo, hi, s);
         t = w2 + s;     hi += branchlessCarry(w2, s, t);
         final long p1 = t, p2 = hi;
-        i = 3 * (n - tableFirst);
+        i = stride * (n - tableFirst) + offset;
         final long c1 = table[i + 1], c2 = table[i + 2];
         if (subtract) {                                        // (s1, s2) = (c1, c2) - (p1, p2)
           s1 = c1 - p1;   s2 = c2 - p2 - branchlessBorrow(c1, p1, s1);
@@ -315,7 +328,7 @@ final class WideInt {
       lo = x2 * s2;   s = lo + hi;  hi = unsignedMultiplyHigh(x2, s2) + branchlessCarry(lo, hi, s);
       t = w4 + s;     hi += branchlessCarry(w4, s, t);      w4 = t;
       final long p0 = w3, p1 = w4, p2 = hi;
-      i = 3 * (n - tableFirst);
+      i = stride * (n - tableFirst) + offset;
       final long c0 = table[i], c1 = table[i + 1], c2 = table[i + 2];
       if (subtract) {                                          // (s0, s1, s2) = (c0, c1, c2) - (p0, p1, p2)
         s0 = c0 - p0;   long b = branchlessBorrow(c0, p0, s0);
@@ -328,15 +341,34 @@ final class WideInt {
       }
     }
     return new long[] {s0, s1, s2};
-  } // private static long[] series3(long[] x, long[] table, int tableFirst, int first, int last, int step, ...
+  } // private static long[] series3(long[] x, long[] table, int stride, int tableFirst, int first, int last, ...
 
-  /** {@link #series(long[], long[], int, int, int, int, boolean, int)} for 4 words, without the steps with 2 words */
-  private static long[] series4(long[] x, long[] table, int tableFirst, int first, int last, int step, boolean subtract) {
+  /**
+   * {@link #series(long[], long[], int, int, int, int, boolean, int, int)} for 4 words; the steps with fewer words
+   * form a 3-word series of the upper words of {@code x} and of the coefficients, from the least {@code n >= threeWordsFrom}
+   */
+  private static long[] series4(long[] x, long[] table, int tableFirst, int first, int last, int step, boolean subtract,
+                                int threeWordsFrom, int twoWordsFrom) {
     final long x0 = x[0], x1 = x[1], x2 = x[2], x3 = x[3];
-    long lo, hi, s, t, w1, w2, w3, w4, w5, w6;
-    int i = 4 * (last - tableFirst);
-    long s0 = table[i], s1 = table[i + 1], s2 = table[i + 2], s3 = table[i + 3];
-    for (int n = last - step; n >= first; n -= step) {
+    long lo, hi, s, t, w1, w2, w3, w4, w5, w6, s0, s1, s2, s3;
+    int n, i;
+    if (last >= threeWordsFrom) {
+      final int from = threeWordsFrom <= first ? first : first + (threeWordsFrom - first + step - 1) / step * step;
+      final long[] tail = series3(new long[] {x1, x2, x3}, table, 4, tableFirst, from, last, step, subtract, twoWordsFrom);
+      s0 = 0;
+      s1 = tail[0];
+      s2 = tail[1];
+      s3 = tail[2];
+      n = from - step;
+    } else {
+      i = 4 * (last - tableFirst);
+      s0 = table[i];
+      s1 = table[i + 1];
+      s2 = table[i + 2];
+      s3 = table[i + 3];
+      n = last - step;
+    }
+    for (; n >= first; n -= step) {
       // (p0, p1, p2, p3) = the upper 4 words of (x0, x1, x2, x3) * (s0, s1, s2, s3), row by row as in multiply3x3
       hi = unsignedMultiplyHigh(x0, s0);
       lo = x0 * s1;   s = lo + hi;  hi = unsignedMultiplyHigh(x0, s1) + branchlessCarry(lo, hi, s);  w1 = s;

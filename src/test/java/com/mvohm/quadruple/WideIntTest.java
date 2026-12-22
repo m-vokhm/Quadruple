@@ -15,7 +15,7 @@ import com.mvohm.quadruple.testdata.DataHelpers;
 /**
  * Checks the multiplications of {@link WideInt} against {@code BigInteger}: the general loop and the unrolled
  * versions for 3 words ({@code multiply}) and for 3 and 2 words ({@code multiplyFractions}, the upper half of the product),
- * and {@code series} (Horner's scheme, unrolled for 3 and 4 words, with or without the steps with 2 words);
+ * and {@code series} (Horner's scheme, unrolled for 3 and 4 words, with or without the steps with 3 and 2 words);
  * also {@code shifted}, and the relative errors of {@code divide} and {@code sqrt}.
  * Errors in the carries of the unrolled versions may be too small or too rare to be seen in the results of the functions.
  */
@@ -137,39 +137,48 @@ class WideIntTest {
       final int w = random.nextInt(4) == 0 ? 4 : 3;
       final int step = 1 + random.nextInt(2), first = 2 + random.nextInt(2), last = first + step * random.nextInt(12);
       final boolean subtract = random.nextBoolean();
-      final int narrowFrom = w == 4 || random.nextBoolean() ? WideInt.NO_NARROW_STEPS : first + step * random.nextInt(6);
+      final int threeFrom = w == 3 || random.nextBoolean() ? WideInt.NO_NARROW_STEPS : first + step * random.nextInt(6) - random.nextInt(2);
+      final int twoFrom = random.nextBoolean() ? WideInt.NO_NARROW_STEPS
+                        : Math.min(threeFrom, first + step * 6) + step * random.nextInt(6) - random.nextInt(2);
       final long[] x = random.nextInt(3) == 0 ? words(randomValue(random, 64 * w), w) : factors(random, w).get(random.nextInt(50));
       final long[] table = new long[w * (last + 1)];
-      final BigInteger expected = expectedSeries(random, value(x), table, w, first, last, step, subtract, narrowFrom);
-      assertThat(WideInt.series(x, table, 0, first, last, step, subtract, narrowFrom))
-        .as("w = %s, %s..%s by %s, %s, narrow from %s, x = %s", w, first, last, step, subtract ? "-" : "+", narrowFrom, Arrays.toString(x))
+      final BigInteger expected = expectedSeries(random, value(x), table, w, first, last, step, subtract, threeFrom, twoFrom);
+      assertThat(WideInt.series(x, table, 0, first, last, step, subtract, threeFrom, twoFrom))
+        .as("w = %s, %s..%s by %s, %s, 3 words from %s, 2 words from %s, x = %s",
+            w, first, last, step, subtract ? "-" : "+", threeFrom, twoFrom, Arrays.toString(x))
         .isEqualTo(words(expected, w));
     }
   }
 
-  /** Horner's scheme with {@code BigInteger}, filling {@code table} with the coefficients, see {@link #seriesShouldBeHornersScheme()} */
+  /**
+   * Horner's scheme with {@code BigInteger}, filling {@code table} with the coefficients, see {@link #seriesShouldBeHornersScheme()};
+   * the steps with fewer words use the upper words of {@code x} and of the coefficients
+   */
   private static BigInteger expectedSeries(Random random, BigInteger x, long[] table, int w, int first, int last, int step,
-                                           boolean subtract, int narrowFrom) {
-    final int bits = 64 * w;
-    boolean narrow = last >= narrowFrom;
-    BigInteger sum = randomValue(random, bits);                // c(last), also the sum of the first step
-    put(table, w, last, sum);
-    if (narrow)
-      sum = sum.shiftRight(64);
+                                           boolean subtract, int threeFrom, int twoFrom) {
+    int width = width(last, w, threeFrom, twoFrom);
+    BigInteger c = randomValue(random, 64 * w);                // c(last), also the sum of the first step
+    put(table, w, last, c);
+    BigInteger sum = c.shiftRight(64 * (w - width));
     for (int n = last - step; n >= first; n -= step) {
-      if (narrow && n < narrowFrom) {                          // From 2 words to 3
-        narrow = false;
-        sum = sum.shiftLeft(64);
-      }
-      final int stepBits = narrow ? 128 : bits;
-      final BigInteger modulus = BigInteger.ONE.shiftLeft(stepBits);
-      final BigInteger p = (narrow ? x.shiftRight(64) : x).multiply(sum).shiftRight(stepBits);
-      final BigInteger delta = delta(random, stepBits);
-      final BigInteger c = (subtract ? p.add(delta) : delta.subtract(p)).mod(modulus);   // c -+ p = delta
-      put(table, w, n, narrow ? c.shiftLeft(64).add(randomValue(random, 64)) : c);
+      final int newWidth = width(n, w, threeFrom, twoFrom);
+      sum = sum.shiftLeft(64 * (newWidth - width));
+      width = newWidth;
+      final int bits = 64 * width;
+      final BigInteger p = x.shiftRight(64 * (w - width)).multiply(sum).shiftRight(bits);
+      final BigInteger delta = delta(random, bits);
+      c = (subtract ? p.add(delta) : delta.subtract(p)).mod(BigInteger.ONE.shiftLeft(bits));   // c -+ p = delta
+      put(table, w, n, c.shiftLeft(64 * (w - width)).add(randomValue(random, 64 * (w - width))));
       sum = delta;
     }
-    return narrow ? sum.shiftLeft(64) : sum;
+    return sum.shiftLeft(64 * (w - width));
+  }
+
+  /** The number of words of the step {@code n} of a series of {@code w} words */
+  private static int width(int n, int w, int threeFrom, int twoFrom) {
+    if (w == 3)
+      return n >= twoFrom ? 2 : 3;
+    return n < threeFrom ? 4 : n >= twoFrom ? 2 : 3;
   }
 
   private static BigInteger delta(Random random, int bits) {
