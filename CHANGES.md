@@ -3,6 +3,31 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.6.1 (2026-12)
+
+The functions of `QuadMath` are faster, most of them about twice. Their results are the same, bit for bit;
+the API and the other classes are the same.
+
+| Function | 1.6.0 | 1.6.1 |
+|---|---|---|
+| `exp`, `expm1` | 610–750 ns | 350 ns |
+| `log`, `log1p`, `log2`, `log10` | 0.9–1 µs | 450–500 ns |
+| `pow` | 3.4 µs | 1.5 µs |
+| `sin`, `cos` | 1.3 µs | 650 ns |
+| `tan` | 1.6 µs | 850 ns |
+| `atan`, `atan2` | 1.4 µs | 650 ns |
+| `asin`, `acos` | 2.2 µs | 1.05 µs |
+| `sinh`, `cosh`, `tanh` | 1.1–1.2 µs | 550–700 ns |
+| `asinh`, `acosh`, `atanh` | 1.5–1.6 µs | 650–800 ns |
+
+`fma`, `hypot`, `cbrt` and `pow` with the exponents 2 and 3 are the same as before.
+
+- The series (Horner's scheme) are unrolled, in local variables, without arrays and without branches on the carries;
+  their last steps, whose errors are multiplied by high powers of the argument, are computed with fewer words.
+- The series of `sin` and `cos` are used for smaller arguments and are shorter; only the needed one of `sin r` and `cos r`
+  is computed.
+- The internal division and square root use Newton's steps of the precision they need.
+
 ## 1.6.0 (2026-12)
 
 Trigonometric and hyperbolic functions in `QuadMath`. The existing methods and their speed are the same.

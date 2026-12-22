@@ -98,9 +98,9 @@ for `Quadruple` and a version for `QuadValue`, returns a new instance of the sam
   like in `Math`. Since for `|x| >= 2^128` the ulp of `x` exceeds `pi/4` and the result is meaningless,
   there are also `sinChecked`, `cosChecked` and `tanChecked`, which throw an `ArithmeticException` for such arguments.
 
-The functions take from about 85 ns (`fma`) to 1 µs (the logarithms); `pow` takes about 3.4 µs,
-but only 140 ns for the exponents 2 and 3; the trigonometric and hyperbolic functions take 1.1–2.2 µs.
-These are rough measurements; the functions use arrays internally and may become faster in future versions.
+Approximate times: `fma` 85 ns, `hypot` 230 ns, `cbrt` 480 ns, `exp` and `expm1` 350 ns, the logarithms 450–500 ns,
+`pow` 1.5 µs (but only 140 ns for the exponents 2 and 3), `sin` and `cos` 650 ns, `tan` 850 ns, `atan` and `atan2` 650 ns,
+`asin` and `acos` 1.05 µs, the hyperbolic functions and their inverses 550–800 ns.
 
 #### Getting Quadruple
 The library has no dependencies; its whole API is the classes `Quadruple`, `QuadValue` and `QuadMath`
