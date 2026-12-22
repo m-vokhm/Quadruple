@@ -104,9 +104,15 @@ Approximate times: `fma` 85 ns, `hypot` 230 ns, `cbrt` 480 ns, `exp` and `expm1`
 
 #### Getting Quadruple
 The library has no dependencies; its whole API is the classes `Quadruple`, `QuadValue` and `QuadMath`
-(package `com.mvohm.quadruple`). It requires Java 17 or later. Its jar is a multi-release one: on Java 21 and later,
-it uses `Math.unsignedMultiplyHigh()` (an intrinsic of the JIT compiler), which makes multiplication, division,
-`toString()` and the mathematical functions 5–14% faster.
+(package `com.mvohm.quadruple`). It requires Java 17 or later; on Java 21 and later it works on average 5–10% faster.
+
+The same jar serves both: it is a multi-release one, and on Java 21+ the JVM itself takes from it
+(from `META-INF/versions/21`) a version of an internal class that uses `Math.unsignedMultiplyHigh()`,
+an intrinsic of the JIT compiler, instead of its emulation needed for Java 17. Nothing has to be configured:
+put the jar on the class path or the module path, as with any library. Just two things to keep in mind on Java 21+:
+if you repackage the library into a "fat" jar together with your application (e.g. with the Maven Shade plugin),
+keep the line `Multi-Release: true` in the manifest of that jar; if you unpack its classes into a directory,
+the faster version is not used (the code still works, as on Java 17).
 The jar files (the library, its sources and its documentation) of each version
 can be downloaded from the [Releases](https://github.com/m-vokhm/Quadruple/releases) page.
 Alternatively, you can build it from the sources with Maven:
