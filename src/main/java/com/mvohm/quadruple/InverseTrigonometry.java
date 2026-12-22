@@ -43,8 +43,17 @@ final class InverseTrigonometry {
   /** The functions of one argument */
   static final int ATAN = 0, ASIN = 1, ACOS = 2;
 
-  /** The last denominators of the series {@code A(u)}, the omitted terms are less than {@code 2^-195} */
-  private static final int LAST_SMALL_DENOMINATOR = 35, LAST_TABLE_DENOMINATOR = 27;
+  /**
+   * The last denominators of the series {@code A(u)}: the omitted terms are less than {@code 2^-209} relative to the result
+   * for {@code u < 2^-12}, and {@code 2^-214} for {@code u <= 2^-16} (where the result is greater than {@code 2^-6})
+   */
+  private static final int LAST_SMALL_DENOMINATOR = 33, LAST_TABLE_DENOMINATOR = 25;
+  /**
+   * The steps of Horner's scheme for {@code A(u)} from the term {@code 1/n} with this and greater {@code n} are computed
+   * with 128 fractional bits: their errors, less than {@code 2^-127}, are multiplied by {@code u^((n-1)/2)}, less than
+   * {@code 2^-84} for {@code u < 2^-12} and {@code 2^-80} for {@code u <= 2^-16}
+   */
+  private static final int SMALL_NARROW = 15, TABLE_NARROW = 11;
   private static final Wide ONE = new Wide(false, new long[] {1}, 0);
 
   /** Assigns {@code atan(x)}, {@code asin(x)} or {@code acos(x)} to {@code result} (may be the same instance as {@code x}) */
@@ -141,7 +150,7 @@ final class InverseTrigonometry {
       final long[] u = multiplyFractions(t3, t3);
       final int top = bitLength(t.words()) - 1;
       final long[] significand = shifted(t.words(), 191 - top, 3);     // The upper 192 bits of t
-      return new Wide(false, multiply(significand, oneMinus(u, series(u, LAST_SMALL_DENOMINATOR))),
+      return new Wide(false, multiply(significand, oneMinus(u, series(u, LAST_SMALL_DENOMINATOR, SMALL_NARROW))),
                       t.lsbExponent() + top - 191 - 192);
     }
     final int j = (int)Math.min(((tFixed[3] << 8 | tFixed[2] >>> 56) + 1) >>> 1, LAST_ARCTANGENT);  // round(128 t), 2..128
@@ -158,7 +167,7 @@ final class InverseTrigonometry {
     final Wide s = divide(new Wide(false, numerator, -192), new Wide(false, denominator, -384), false);
     final long[] sFixed = shifted(s.words(), s.lsbExponent() + 192, 3);
     final long[] u = multiplyFractions(sFixed, sFixed);
-    final long[] atanS = words(multiply(sFixed, oneMinus(u, series(u, LAST_TABLE_DENOMINATOR))), 3, 3);
+    final long[] atanS = words(multiply(sFixed, oneMinus(u, series(u, LAST_TABLE_DENOMINATOR, TABLE_NARROW))), 3, 3);
     if (sNegative)
       subtractFrom(result, atanS);
     else
@@ -166,9 +175,12 @@ final class InverseTrigonometry {
     return new Wide(false, result, -192);
   } // private static Wide atan(Wide t) {
 
-  /** @return {@code A(u) = sum((-u)^k / (2k + 3))}, {@code 2k + 3 <= last}, 192 fractional bits, by Horner's scheme */
-  private static long[] series(long[] u, int last) {
-    return WideInt.series(u, INVERSES, FIRST_INVERSE, 3, last, 2, true, NO_NARROW_STEPS);
+  /**
+   * @return {@code A(u) = sum((-u)^k / (2k + 3))}, {@code 2k + 3 <= last}, 192 fractional bits, by Horner's scheme,
+   * the steps from {@code 1/narrowFrom} with 128 fractional bits
+   */
+  private static long[] series(long[] u, int last, int narrowFrom) {
+    return WideInt.series(u, INVERSES, FIRST_INVERSE, 3, last, 2, true, narrowFrom);
   }
 
   /** @return {@code a / b}, or {@code a} if {@code b} is {@link #ONE} */

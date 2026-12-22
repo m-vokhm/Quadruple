@@ -54,6 +54,13 @@ final class Exponentials {
   private static final int EXP_SERIES_LAST = 15;
   /** The same for 256 fractional bits: {@code r^21/21! < 2^-265} */
   private static final int EXP_SERIES_LAST_WIDE = 20;
+  /**
+   * The steps of Horner's scheme for {@code S(r)} from the term {@code 1/n!} with this and greater {@code n} are computed
+   * with 128 fractional bits: their errors, less than {@code 2^-127}, are multiplied by {@code r^n < 2^-76} in the result
+   */
+  private static final int EXP_SERIES_NARROW = 8;
+  /** The same for {@code expm1(x)}, {@code |x| < 1/16}: the errors are multiplied by {@code x^(n-1) < 2^-76} relative to the result */
+  private static final int EXPM1_SERIES_NARROW = 20;
   /** {@code expm1(x) = 2^k * ... - 1} for greater {@code k} is computed without subtracting 1, which is below the precision */
   private static final int EXPM1_MAX_K_WITH_ONE = 200;
 
@@ -126,7 +133,8 @@ final class Exponentials {
     final int j = (int)(n & 255);
     final boolean rNegative = reduce(zNegative, z, n, w);
     final long[] r = WideInt.words(z, 1, w);                  // |r| with 64 * w fractional bits (truncated)
-    final long[] q = expm1OfSmall(r, rNegative, w == 3 ? EXP_SERIES_LAST : EXP_SERIES_LAST_WIDE);
+    final long[] q = w == 3 ? expm1OfSmall(r, rNegative, EXP_SERIES_LAST, EXP_SERIES_NARROW)
+                            : expm1OfSmall(r, rNegative, EXP_SERIES_LAST_WIDE, WideInt.NO_NARROW_STEPS);
     final long[] e = w == 3 ? new long[] {0, 0, 0, 1} : new long[] {0, 0, 0, 0, 1};    // exp(r) = 1 + q
     if (rNegative) subtractFrom(e, q);
     else           addTo(e, q);
@@ -143,7 +151,7 @@ final class Exponentials {
       final long[] s = new long[3];
       final long p = unpack(x, s);
       final long[] r = shifted(s, p + 192, 3);                // |x| with 192 fractional bits
-      final long[] xs = multiplyFractions(r, series(r, x.negative, LAST_FACTORIAL));
+      final long[] xs = multiplyFractions(r, series(r, x.negative, LAST_FACTORIAL, EXPM1_SERIES_NARROW));
       final long[] factor = {0, 0, 0, 1};
       if (x.negative) subtractFrom(factor, xs);
       else            addTo(factor, xs);
@@ -182,8 +190,8 @@ final class Exponentials {
    * @return {@code |exp(r) - 1| = |r + r^2 * S(r)|}, with {@code 64 * r.length} fractional bits, for {@code |r| < 1/16}
    * (it has the sign of {@code r})
    */
-  private static long[] expm1OfSmall(long[] r, boolean negative, int lastTerm) {
-    final long[] q = multiplyFractions(multiplyFractions(r, r), series(r, negative, lastTerm));
+  private static long[] expm1OfSmall(long[] r, boolean negative, int lastTerm, int narrowFrom) {
+    final long[] q = multiplyFractions(multiplyFractions(r, r), series(r, negative, lastTerm, narrowFrom));
     final long[] result = r.clone();
     if (negative) subtractFrom(result, q);                    // |r| - r^2 S(r) > 0
     else          addTo(result, q);
@@ -192,11 +200,12 @@ final class Exponentials {
 
   /**
    * @return {@code S(r) = 1/2! + r/3! + r^2/4! + ... + r^(lastTerm-2)/lastTerm!}, with {@code 64 * r.length} fractional bits,
-   * for {@code |r| < 1/16}, by Horner's scheme; all partial sums are positive
+   * for {@code |r| < 1/16}, by Horner's scheme, the steps from {@code 1/narrowFrom!} with 128 fractional bits;
+   * all partial sums are positive
    */
-  private static long[] series(long[] r, boolean negative, int lastTerm) {
+  private static long[] series(long[] r, boolean negative, int lastTerm, int narrowFrom) {
     return WideInt.series(r, r.length == 3 ? INVERSE_FACTORIALS : INVERSE_FACTORIALS_WIDE, FIRST_FACTORIAL,
-                          FIRST_FACTORIAL, lastTerm, 1, negative, WideInt.NO_NARROW_STEPS);
+                          FIRST_FACTORIAL, lastTerm, 1, negative, narrowFrom);
   }
 
   /** @return {@code a * b} (truncated) for fractions of the same length */
