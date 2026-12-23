@@ -98,9 +98,10 @@ for `Quadruple` and a version for `QuadValue`, returns a new instance of the sam
   like in `Math`. Since for `|x| >= 2^128` the ulp of `x` exceeds `pi/4` and the result is meaningless,
   there are also `sinChecked`, `cosChecked` and `tanChecked`, which throw an `ArithmeticException` for such arguments.
 
-Approximate times: `fma` 85 ns, `hypot` 230 ns, `cbrt` 480 ns, `exp` and `expm1` 350 ns, the logarithms 450–500 ns,
-`pow` 1.5 µs (but only 140 ns for the exponents 2 and 3), `sin` and `cos` 650 ns, `tan` 850 ns, `atan` and `atan2` 650 ns,
-`asin` and `acos` 1.05 µs, the hyperbolic functions and their inverses 550–800 ns.
+Approximate times (on Java 21): `fma` 80 ns, `hypot` 240 ns, `cbrt` 510 ns, `exp` 270 ns, `expm1` 330 ns, `log` 350 ns,
+`log1p`, `log2` and `log10` 450–650 ns, `pow` 1.3 µs (but only 100 ns for the exponents from 2 to 4), `sin` and `cos` 480 ns,
+`tan` 650 ns, `atan` and `atan2` 500–550 ns, `asin` and `acos` 850–950 ns, the hyperbolic functions and their inverses
+500–700 ns.
 
 #### Getting Quadruple
 The library has no dependencies; its whole API is the classes `Quadruple`, `QuadValue` and `QuadMath`
@@ -128,8 +129,8 @@ more accurately than the standard `double` allows, and at the same time
 to do them faster than the standard `BigDecimal` can do. This ability may be important
 for some resource-intensive scientific computing and simulations.
 
-The results below were obtained on an AMD Ryzen 7 170 with OpenJDK 21.0.13 (the arithmetic operations in the first table
-with version 1.4.0, the rest with 1.3.1, where the code they measure is the same),
+The results below were obtained with version 1.7.0 on an AMD Ryzen 7 170 with OpenJDK 21.0.13
+(on Java 17 the multiplication, the division and `toString()` take 6–8% more time, the functions of `QuadMath` 5–14% more),
 using the [benchmarks project](https://github.com/m-vokhm/Quadruple_benchmarks), which describes
 the benchmarks and the data in detail. `BigDecimal` is limited to 38 decimal digits
 (`MathContext(38, HALF_EVEN)`, both the operands and the results) to make the precision comparable.
@@ -143,24 +144,24 @@ The last column shows how many times the instance methods are faster than `BigDe
 
 | Operation          | Quadruple, instance | Quadruple, static | QuadValue | BigDecimal | Ratio |
 |--------------------|--------------------:|------------------:|----------:|-----------:|------:|
-| Addition           |                12.4 |              12.2 |      12.9 |        180 |    15 |
-| Subtraction        |                12.5 |              12.3 |      13.1 |        182 |    15 |
-| Multiplication     |                16.4 |              15.7 |      16.2 |        179 |    11 |
-| Division           |                25.2 |              25.5 |      26.5 |        180 |   7.2 |
-| Square root        |                16.9 |              16.8 |      19.8 |       2216 |   131 |
-| Parsing, 40 digits |                 179 |                 — |         — |        250 |   1.4 |
-| `toString()`       |                 153 |                 — |         — |        405 |   2.6 |
+| Addition           |                12.9 |              12.8 |      13.7 |        185 |    14 |
+| Subtraction        |                13.3 |              13.0 |      13.9 |        189 |    14 |
+| Multiplication     |                14.8 |              15.4 |      15.2 |        186 |    13 |
+| Division           |                25.0 |              26.0 |      27.8 |        187 |   7.5 |
+| Square root        |                18.0 |              17.7 |      20.9 |       2357 |   131 |
+| Parsing, 40 digits |                 177 |                 — |         — |        252 |   1.4 |
+| `toString()`       |                 144 |                 — |         — |        431 |   3.0 |
 
 ![Time per operation, ns: Quadruple versus BigDecimal](images/Arithmetic_time.svg)
 
-When the same 4096 pairs of operands are processed over and over, the instance methods take 9.4 ns for addition,
-9.8 for subtraction, 16.3 for multiplication, 25.2 for division, and 14.9 for the square root.
+When the same 4096 pairs of operands are processed over and over, the instance methods take 9.9 ns for addition,
+10.2 for subtraction, 14.2 for multiplication, 25.4 for division, and 15.6 for the square root.
 
 Conversions from and to strings are faster than those of `BigDecimal`, although, unlike `BigDecimal`,
 `Quadruple` converts the value between the decimal and the binary forms. Parsing is done by the instance method
-`assign(String)` and does not use heap memory. The conversion of a `BigDecimal` to `Quadruple` takes about 52 ns
-for values of up to 19 digits and about 250 ns for 100-digit ones, the conversion back (`bigDecimalValue()`,
-100 digits) about 198 ns.
+`assign(String)` and does not use heap memory. The conversion of a `BigDecimal` to `Quadruple` takes about 53 ns
+for values of up to 19 digits and about 235 ns for 100-digit ones, the conversion back (`bigDecimalValue()`,
+100 digits) about 189 ns.
 
 The immutable nature of `BigDecimal` means that each arithmetic operation creates new objects:
 in these benchmarks, from 410 to 580 bytes per operation for the four basic operations, and about 6000 bytes
@@ -181,10 +182,10 @@ to the instance methods.
 
 | Operation      | Quadruple, instance:<br>clock / CPU | Quadruple, static:<br>clock / CPU | BigDecimal:<br>clock / CPU | Ratio:<br>clock / CPU |
 |----------------|------------:|------------:|-----------:|---------:|
-| Addition       | 13.5 / 13.6 | 14.1 / 19.2 |  202 / 601 |  15 / 44 |
-| Subtraction    | 13.4 / 13.5 | 14.0 / 19.2 |  207 / 593 |  15 / 44 |
-| Multiplication | 17.0 / 17.1 | 17.1 / 22.5 |  205 / 583 |  12 / 34 |
-| Division       | 25.6 / 25.6 | 28.5 / 34.0 |  213 / 590 | 8.4 / 23 |
+| Addition       | 14.1 / 14.2 | 14.8 / 19.9 |  212 / 619 |  15 / 44 |
+| Subtraction    | 14.2 / 14.2 | 14.8 / 20.0 |  220 / 673 |  15 / 47 |
+| Multiplication | 15.4 / 15.4 | 17.6 / 22.9 |  212 / 625 |  14 / 41 |
+| Division       | 26.2 / 26.2 | 29.3 / 35.5 |  221 / 658 | 8.4 / 25 |
 
 ![Total CPU time per operation on arrays of 4M elements, ns: Quadruple versus BigDecimal](images/Large_arrays_CPU_time.svg)
 
