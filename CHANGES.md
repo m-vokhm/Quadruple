@@ -3,6 +3,25 @@
 The numbers `BUG-xx` refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), which describes each bug in detail:
 how to reproduce it, its cause, the fix, and the tests that cover it.
 
+## 1.7.1 (2026-12)
+
+`QuadMath.fma`, `hypot` and `cbrt` are faster; their results are the same, bit for bit (Java 21):
+
+| Function | 1.7.0 | 1.7.1 |
+|---|---|---|
+| `fma` | 80 ns | 50 ns |
+| `hypot` | 182 ns | 133 ns |
+| `cbrt` | 437 ns | 289 ns |
+
+The cube root is estimated with one step of Halley's method instead of two steps of Newton's. For both roots,
+the exact square (cube) of the candidate is computed once, and the correction is found from the difference
+in `double`; the exact search among the neighbors remains only for the cases where the root is too close to a midpoint.
+`hypot` computes the radicand directly from the squares of the significands; `fma` uses a 320-bit window instead
+of a 512-bit one and computes the product and the sum in local variables, without branches on carries.
+
+The tests of these functions include values whose mantissas are runs of ones and zeros, and the cases, found by search,
+that make the rarest carries in the new code.
+
 ## 1.7.0 (2026-12)
 
 The jar is a multi-release one: on Java 21 and later, the higher half of the unsigned product of 64-bit values

@@ -98,8 +98,8 @@ for `Quadruple` and a version for `QuadValue`, returns a new instance of the sam
   like in `Math`. Since for `|x| >= 2^128` the ulp of `x` exceeds `pi/4` and the result is meaningless,
   there are also `sinChecked`, `cosChecked` and `tanChecked`, which throw an `ArithmeticException` for such arguments.
 
-Approximate times (on Java 21): `fma` 80 ns, `hypot` 240 ns, `cbrt` 510 ns, `exp` 270 ns, `expm1` 330 ns, `log` 350 ns,
-`log1p`, `log2` and `log10` 450–650 ns, `pow` 1.3 µs (but only 100 ns for the exponents from 2 to 4), `sin` and `cos` 480 ns,
+Approximate times (on Java 21): `fma` 50 ns, `hypot` 135 ns, `cbrt` 290 ns, `exp` 270 ns, `expm1` 330 ns, `log` 350 ns,
+`log1p`, `log2` and `log10` 380–420 ns, `pow` 1.3 µs (but only 100 ns for the exponents from 2 to 4), `sin` and `cos` 480 ns,
 `tan` 650 ns, `atan` and `atan2` 500–550 ns, `asin` and `acos` 850–950 ns, the hyperbolic functions and their inverses
 500–700 ns.
 
