@@ -96,6 +96,25 @@ public final class DataHelpers {
     return (q.exponent() & 0xFFFF_FFFFL) - EXPONENT_BIAS;
   }
 
+  /**
+   * A normal value with the given unbiased exponent, a random sign and a mantissa made of runs of ones and zeros
+   * of random lengths, from 1 bit to the whole mantissa: such values make the long chains of carries, which are too rare
+   * with random bits, quite frequent in the arithmetic on significands
+   */
+  public static Quadruple patternedNormal(Random random, long exponent) {
+    long mantHi = 0, mantLo = 0;
+    boolean one = random.nextBoolean();
+    for (int pos = 0; pos < 128; one = !one) {
+      final int length = 1 + random.nextInt(random.nextBoolean() ? 8 : 130);
+      for (int end = Math.min(pos + length, 128); pos < end; pos++)
+        if (one) {
+          if (pos < 64) mantLo |= 1L << pos;
+          else          mantHi |= 1L << pos - 64;
+        }
+    }
+    return new Quadruple(random.nextBoolean(), (int)(EXPONENT_BIAS + exponent), mantHi, mantLo);
+  }
+
   /** A random normal value with the given unbiased exponent and a random sign; ~1/4 of them with {@code mantLo == 0} */
   public static Quadruple randomNormal(Random random, long exponent) {
     final long mantLo = random.nextInt(4) == 0? 0 : random.nextLong();     // some shorter mantissas

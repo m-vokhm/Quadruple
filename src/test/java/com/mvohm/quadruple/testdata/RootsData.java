@@ -24,11 +24,13 @@ import com.mvohm.quadruple.testutil.ExactValue;
  * parity, {@code (m^2 - n^2, 2mn, m^2 + n^2)} is a Pythagorean triple with an odd hypotenuse; with the hypotenuse
  * of 130 bits and the legs of no more than 129 bits, the hypotenuse is a midpoint. Such triples are scaled by random
  * powers of two. Besides, random pairs with various differences of exponents (including the threshold of 70 bits,
- * beyond which the result is just the greater argument), subnormal values and values near the overflow threshold.
+ * beyond which the result is just the greater argument), subnormal values, values near the overflow threshold,
+ * and values whose mantissas are runs of ones and zeros (they make long chains of carries in the computation).
  * <p>
  * The cube root can't be exactly a midpoint, and constructing arguments whose roots are very close to midpoints
  * is not easy (unlike square roots), so the data are random values over the whole range, subnormal values,
- * exact cubes, and the cubes of midpoints rounded to Quadruple (whose roots are within ~1/3 ulp of the midpoints).
+ * exact cubes, the cubes of midpoints rounded to Quadruple (whose roots are within ~1/3 ulp of the midpoints),
+ * and values whose mantissas are runs of ones and zeros.
  */
 public class RootsData {
 
@@ -36,9 +38,11 @@ public class RootsData {
   private static final int PYTHAGOREAN_COUNT     = scaled(1500);
   private static final int HYPOT_SUBNORMAL_COUNT = scaled(1000);
   private static final int HYPOT_OVERFLOW_COUNT  = scaled(300);
+  private static final int HYPOT_PATTERN_COUNT   = scaled(3000);
   private static final int CBRT_RANDOM_COUNT     = scaled(5000);
   private static final int CBRT_EXACT_COUNT      = scaled(1000);
   private static final int CBRT_MIDPOINT_COUNT   = scaled(2000);
+  private static final int CBRT_PATTERN_COUNT    = scaled(2000);
 
   private static final long MAX_EXPONENT = 0xFFFF_FFFEL - EXPONENT_BIAS;
 
@@ -81,6 +85,22 @@ public class RootsData {
       };
       result.add(pair(x, y, random));
     }
+
+    for (int i = 0; i < HYPOT_PATTERN_COUNT; i++) {
+      final long ex = random.nextInt(2001) - 1000;
+      result.add(pair(patternedNormal(random, ex), patternedNormal(random, ex - random.nextInt(random.nextBoolean() ? 3 : 72)), random));
+    }
+
+    // Mantissas whose squares (as computed by the implementation) have a rare carry into their bits 256 and up,
+    // found by solving for it: the upper words are the fractional bits of sqrt(2) and sqrt(3)
+    for (final long[] mantissa: new long[][] {{0x6a09_e667_f3bc_c908L, 0xf73a_3f12_9870_57d0L},
+                                              {0xbb67_ae85_84ca_a73bL, 0x43d7_1a74_48b3_43a4L}})
+      for (int i = 0; i < 20; i++) {
+        final long ex = random.nextInt(2001) - 1000;
+        final Quadruple x = new Quadruple(false, (int)(EXPONENT_BIAS + ex), mantissa[0], mantissa[1]);
+        result.add(pair(x, randomNormal(random, ex - random.nextInt(72)), random));
+        result.add(pair(randomNormal(random, ex + random.nextInt(72)), x, random));
+      }
 
     for (int i = 0; i < HYPOT_OVERFLOW_COUNT; i++) {
       final Quadruple x = randomNormal(random, MAX_EXPONENT - random.nextInt(2));
@@ -129,6 +149,8 @@ public class RootsData {
       final ExactValue cube = ExactValue.of(random.nextBoolean(), m.pow(3), 3L * (random.nextInt(2001) - 1000) - 3 * 129);
       result.add(named(cube.round().rounded()));
     }
+    for (int i = 0; i < CBRT_PATTERN_COUNT; i++)
+      result.add(named(patternedNormal(random, random.nextInt(2001) - 1000)));
     for (int i = 0; i < CBRT_EXACT_COUNT / 4; i++) {            // Just below 2^(3j): the root may round up to 2^j
       Quadruple q = new Quadruple(random.nextBoolean(), (int)(EXPONENT_BIAS + 3L * (random.nextInt(2001) - 1000)), 0, 0);
       for (int steps = 1 + random.nextInt(3); steps > 0; steps--)

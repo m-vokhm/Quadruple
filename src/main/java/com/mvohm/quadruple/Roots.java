@@ -19,6 +19,9 @@
 package com.mvohm.quadruple;
 
 import static com.mvohm.quadruple.Quadruple.EXPONENT_BIAS;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarry;
+import static com.mvohm.quadruple.UnsignedOps.branchlessCarryOfSmall;
+import static com.mvohm.quadruple.UnsignedOps.unsignedMultiplyHigh;
 import static com.mvohm.quadruple.WideInt.*;
 
 /**
@@ -26,10 +29,11 @@ import static com.mvohm.quadruple.WideInt.*;
  * <p>
  * Both take the root {@code t} of an exact integer {@code N} (the radicand), scaled so that the result is
  * {@code t / 2} rounded half away from zero to an integer; the midpoints between adjacent results are then
- * the odd integers. The root is first estimated with the arithmetic of {@code Quadruple} (it's within 1 ulp
+ * the odd integers. The root is first estimated with the arithmetic of {@code Quadruple} (it's within a few ulps
  * of the result), and then the odd number {@code M} such that {@code (M - 2)^k <= N < M^k} is found by comparing
  * the exact squares (cubes) of the odd numbers near the estimate with {@code N}; the result is {@code (M - 1) / 2}.
- * Usually it takes two squares (cubes).
+ * Only one square (cube) is computed, for the odd number nearest to the estimate; those of its neighbors are found
+ * by adding the differences between them.
  * <p>
  * The multi-word integers are arrays of {@code long}, least significant word first.
  */
@@ -69,6 +73,8 @@ final class Roots {
     }
     if (px - py > HYPOT_SHORTCUT_DISTANCE)
       return abs(result, greater);
+    if (px >= MIN_LSB_EXPONENT)                               // The greater one is normal, so is the result
+      return hypotOfNormal(result, sx, sy, px, py);
 
     // N = sx^2 * 2^(2 (px - py)) + sy^2, at most 258 + 140 + 1 bits; x^2 + y^2 = N * 2^(2 py)
     final long[] n = shifted(multiply(sx, sx), 2 * (px - py), 7);
@@ -81,9 +87,61 @@ final class Roots {
     // Q = floor(sqrt(x^2 + y^2) / 2^(lsb - 1)) = floor(sqrt(N * 2^(2 py - 2 lsb + 2))), up to 130 bits;
     // a right shift by an even number of bits doesn't change the integer root of the shifted value
     final long[] radicand = shifted(n, 2 * (py - lsb + 1), 5);
-    final long[] estimate = integerPart(Quadruple.sqrt(toQuadruple(radicand)));
+    final long[] estimate = integerPart(Quadruple.sqrt(toQuadruple(radicand)), 0);
     return round(result, false, roundedRoot(estimate, radicand, 2), lsb - 1);     // Even: not rounded
   } // static Quadruple hypot(Quadruple result, Quadruple x, Quadruple y) {
+
+  /**
+   * {@code hypot} for a normal greater argument, the same as above, with the radicand computed directly, without {@code N}:
+   * for {@code d = px - py}, the top bit of the root is {@code top = px + 128} or {@code px + 129}, {@code lsb = top - 128},
+   * and the radicand is {@code R = floor(N / 4^(d - 1)) = 4 sx^2 + floor(4 sy^2 / 4^d)} (exactly, since the first term
+   * is an integer), or {@code floor(R / 4)}, if {@code R} has 261 bits (then {@code top = px + 129}).
+   */
+  private static Quadruple hypotOfNormal(Quadruple result, long[] sx, long[] sy, long px, long py) {
+    final long[] radicand = quadrupledSquare(sx);
+    final long[] lesser = shifted(quadrupledSquare(sy), -2 * (px - py), 5);
+    long s, carry;                                            // radicand += lesser, without branches on the carries
+    s = radicand[0] + lesser[0];                   carry = branchlessCarry(radicand[0], lesser[0], s);  radicand[0] = s;
+    for (int j = 1; j < 5; j++) {
+      final long t = radicand[j] + lesser[j];
+      s = t + carry;
+      carry = branchlessCarry(radicand[j], lesser[j], t) | branchlessCarryOfSmall(t, s);
+      radicand[j] = s;
+    }
+    long top = px + 128;
+    if (radicand[4] >>> 4 != 0) {                             // 261 bits: R / 4
+      for (int j = 0; j < 4; j++)
+        radicand[j] = radicand[j] >>> 2 | radicand[j + 1] << 62;
+      radicand[4] >>>= 2;
+      top++;
+    }
+    if (top + EXPONENT_BIAS >= INFINITY_EXPONENT)
+      return assign(result, false, INFINITY_EXPONENT, 0, 0);
+    final long[] estimate = integerPart(Quadruple.sqrt(toQuadruple(radicand)), 0);
+    return round(result, false, roundedRoot(estimate, radicand, 2), top - 129);  // Even: not rounded
+  } // private static Quadruple hypotOfNormal(Quadruple result, long[] sx, long[] sy, long px, long py) {
+
+  /**
+   * @return {@code 4 s^2}, 5 words, for a 129-bit significand {@code s = 2^128 + X}, {@code X = s[1] * 2^64 + s[0]}:
+   * {@code s^2 = 2^256 + 2^129 X + X^2}, computed without branches on the carries
+   */
+  private static long[] quadrupledSquare(long[] s) {
+    final long lo = s[0], hi = s[1];
+    final long l0 = lo * lo, l1 = unsignedMultiplyHigh(lo, lo);
+    final long m0 = lo * hi, m1 = unsignedMultiplyHigh(lo, hi);   // 2 lo hi, at the word 1
+    final long h0 = hi * hi, h1 = unsignedMultiplyHigh(hi, hi);
+    final long a1 = m0 << 1, a2 = m1 << 1 | m0 >>> 63, a3 = m1 >>> 63;
+    final long b2 = lo << 1, b3 = hi << 1 | lo >>> 63, b4 = hi >>> 63;   // 2^129 X, at the word 2
+    long t, u, carry;
+    final long w1 = l1 + a1;
+    carry = branchlessCarry(l1, a1, w1);
+    t = h0 + a2;   u = t + b2;   final long w2 = u + carry;
+    carry = branchlessCarry(h0, a2, t) + branchlessCarry(t, b2, u) + branchlessCarryOfSmall(u, w2);
+    t = h1 + a3;   u = t + b3;   final long w3 = u + carry;   // h1 < 2^64 - 1, so h1 + a3 doesn't overflow
+    carry = branchlessCarry(t, b3, u) + branchlessCarryOfSmall(u, w3);
+    final long w4 = 1 + b4 + carry;
+    return new long[] {l0 << 2, w1 << 2 | l0 >>> 62, w2 << 2 | w1 >>> 62, w3 << 2 | w2 >>> 62, w4 << 2 | w3 >>> 62};
+  } // private static long[] quadrupledSquare(long[] s) {
 
   /* ***********************************************************************************
    ****** cbrt *************************************************************************
@@ -105,21 +163,21 @@ final class Roots {
 
     // Q = floor(cbrt(m) * 2^129) = floor(cbrt(s * 2^(259 + r))), 130 bits
     final long[] radicand = shifted(s, 259 + r, 7);
-    final long[] estimate = integerPart(approximateCubeRoot(m).multiply(scale129()));
+    final long[] estimate = integerPart(approximateCubeRoot(m), 129);
     return round(result, x.negative, roundedRoot(estimate, radicand, 3), k - 129); // Even: not rounded
   } // static Quadruple cbrt(Quadruple result, Quadruple x) {
 
-  /** @return an approximation of {@code cbrt(m)}, accurate to a few ulps: two Newton steps from {@code Math.cbrt()} */
+  /**
+   * @return an approximation of {@code cbrt(m)}, accurate to a few ulps: a step of Halley's method from {@code Math.cbrt()},
+   * {@code y (y^3 + 2m) / (2y^3 + m)}, which triples the number of correct bits (53 to about 159, more than
+   * the arithmetic of {@code Quadruple} keeps)
+   */
   private static Quadruple approximateCubeRoot(Quadruple m) {
-    Quadruple y = new Quadruple(Math.cbrt(m.doubleValue()));
-    for (int i = 0; i < 2; i++)                               // y = (2y + m / y^2) / 3
-      y = new Quadruple(y).multiply(2).add(new Quadruple(m).divide(new Quadruple(y).multiply(y))).divide(3);
-    return y;
-  }
-
-  /** @return {@code 2^129} */
-  private static Quadruple scale129() {
-    return new Quadruple(false, (int)(EXPONENT_BIAS + 129), 0, 0);
+    final Quadruple y = new Quadruple(Math.cbrt(m.doubleValue()));
+    final Quadruple cube = new Quadruple(y).multiply(y).multiply(y);
+    final Quadruple numerator = new Quadruple(m).multiply(2).add(cube);
+    final Quadruple denominator = cube.multiply(2).add(m);
+    return y.multiply(numerator).divide(denominator);
   }
 
   /* ***********************************************************************************
@@ -127,13 +185,38 @@ final class Roots {
    *********************************************************************************** */
 
   /**
-   * Finds the odd {@code M} such that {@code (M - 2)^k <= radicand < M^k}, starting from the odd number nearest
-   * to the estimate of the root
+   * Finds the odd {@code M} such that {@code (M - 2)^k <= radicand < M^k}. For the odd {@code M0} nearest to the estimate
+   * of the root, {@code D = radicand - M0^k} is computed exactly; then the root is {@code M0 + delta},
+   * {@code delta = D / (k M0^(k-1))} with a relative error less than {@code 2^-48} (computed with {@code double};
+   * the next term of the series, about {@code delta^2 / M0}, is negligible for {@code M0 > 2^64}), and {@code M}
+   * is the odd number next above it. If {@code delta} is too close to an even number, where the choice could depend
+   * on the error, {@code M} is found by comparing the exact squares (cubes) of the odd numbers near {@code M0}.
    * @return {@code M - 1} (3 words), i.e. twice the root rounded half away from zero
    */
   private static long[] roundedRoot(long[] estimate, long[] radicand, int k) {
     final long[] m = estimate;
     m[0] |= 1;
+    if (bitLength(m) > 64) {
+      final long[] square = multiply(m, m);
+      final long[] d = shifted(radicand, 0, radicand.length + 1);   // Signed
+      subtractFrom(d, k == 2 ? square : multiply(square, m));
+      final double delta = signedValue(d) / (k == 2 ? 2 * value(m) : 3 * value(square));
+      final double half = Math.floor(delta / 2), fraction = delta / 2 - half;   // M = M0 + 2 (half + 1)
+      if (Math.abs(half) < 0x1p20 && fraction > SAFE_FRACTION && fraction < 1 - SAFE_FRACTION)
+        return add(m, 2 * (int)half + 1);
+    }
+    return exactRoundedRoot(m, radicand, k);
+  } // private static long[] roundedRoot(long[] estimate, long[] radicand, int k) {
+
+  /** The least distance of {@code delta / 2} from an integer, where the error of {@code delta} can't change the result */
+  private static final double SAFE_FRACTION = 0x1p-40;
+
+  /**
+   * Finds the odd {@code M} such that {@code (M - 2)^k <= radicand < M^k} by comparing the exact squares (cubes)
+   * of the odd numbers near {@code m}, which must be odd
+   * @return {@code M - 1} (3 words)
+   */
+  private static long[] exactRoundedRoot(long[] m, long[] radicand, int k) {
     while (compare(power(m, k), radicand) <= 0)               // Now radicand < m^k
       add(m, 2);
     while (!lessThan2(m)) {                                   // Find the greatest odd number below with no more power
@@ -144,11 +227,25 @@ final class Roots {
       }
     }
     return add(m, -1);
-  } // private static long[] roundedRoot(long[] estimate, long[] radicand, int k) {
+  } // private static long[] exactRoundedRoot(long[] m, long[] radicand, int k) {
 
   private static long[] power(long[] x, int k) {
     final long[] square = multiply(x, x);
     return k == 2 ? square : multiply(square, x);
+  }
+
+  /** @return the value of a non-negative {@code x}, approximately (with a relative error less than {@code 2^-52}) */
+  private static double value(long[] x) {
+    final int bits = bitLength(x);
+    return Math.scalb((double)(bitsAt(x, bits - 64L) >>> 1), bits - 63);
+  }
+
+  /** @return the value of {@code x} as a signed (two's complement) number, approximately; changes a negative {@code x} */
+  private static double signedValue(long[] x) {
+    if (x[x.length - 1] >= 0)
+      return value(x);
+    negate(x);
+    return -value(x);
   }
 
   /** Adds a small signed value to {@code x} (modulo 2^192) */
@@ -178,9 +275,9 @@ final class Roots {
     return new Quadruple(false, (int)(EXPONENT_BIAS + bits - 1), bitsAt(r, bits - 65L), bitsAt(r, bits - 129L));
   }
 
-  /** @return {@code floor(a)}, 3 words, for a positive normal {@code a < 2^192} */
-  private static long[] integerPart(Quadruple a) {
-    final long exponent = (a.exponent & 0xFFFF_FFFFL) - EXPONENT_BIAS;
+  /** @return {@code floor(a * 2^scale)}, 3 words, for a positive normal {@code a * 2^scale < 2^192} */
+  private static long[] integerPart(Quadruple a, int scale) {
+    final long exponent = (a.exponent & 0xFFFF_FFFFL) - EXPONENT_BIAS + scale;
     final long[] significand = {a.mantLo, a.mantHi, 1};
     final long[] result = new long[3];
     for (int j = 0; j < 3; j++)
