@@ -1,8 +1,25 @@
 # Quadruple
 ## A 128-bit floating-point arithmetic for Java
 
-**Quadruple** is a Java library for quadruple-precision floating-point arithmetic
-(actually, a little more precise than the standard IEEE-754 quadruple). It consists of three classes:
+**Quadruple** gives Java floating-point numbers with 38–39 significant decimal digits instead of the 16 of `double`:
+
+- **fast:** addition, subtraction and multiplication take 13–15 ns, 13–14 times less than with `BigDecimal`
+  limited to 38 digits; division takes 25 ns, the square root 18 ns (130 times faster than `BigDecimal`);
+- **accurate:** the results of the arithmetic, the square root, `fma`, `hypot` and `cbrt` are correctly rounded,
+  those of `exp`, `log`, `pow`, `sin`, `atan` and the other functions of `QuadMath` are almost correctly rounded
+  (the error is less than 0.5 + 1e-15 ulp), and all of it is verified by tests against exact values;
+- **no garbage:** the mutable `Quadruple` computes without allocating memory, the immutable `QuadValue` is there
+  when convenience matters more;
+- **easy to use:** no dependencies, Java 17 or later, available from [Maven Central](#getting-quadruple).
+
+```java
+QuadValue r = new QuadValue(5.5);
+QuadValue area = QuadValue.PI.multiply(r).multiply(r);
+System.out.println(area);   // 9.503317777109124546349496234420496224688e+01
+```
+
+In more detail, it is a quadruple-precision floating-point arithmetic
+(actually, a little more precise than the standard IEEE-754 quadruple). The library consists of three classes:
 
 - `Quadruple`, whose instances are mutable, which allows to perform long calculations without creating new objects;
 - `QuadValue`, its immutable counterpart, with the same range, precision and results
@@ -114,8 +131,20 @@ put the jar on the class path or the module path, as with any library. Just two 
 if you repackage the library into a "fat" jar together with your application (e.g. with the Maven Shade plugin),
 keep the line `Multi-Release: true` in the manifest of that jar; if you unpack its classes into a directory,
 the faster version is not used (the code still works, as on Java 17).
+The library is available from Maven Central:
+
+```xml
+<dependency>
+  <groupId>io.github.m-vokhm</groupId>
+  <artifactId>quadruple</artifactId>
+  <version>1.7.1</version>
+</dependency>
+```
+
+or, with Gradle, `implementation 'io.github.m-vokhm:quadruple:1.7.1'`.
+
 The jar files (the library, its sources and its documentation) of each version
-can be downloaded from the [Releases](https://github.com/m-vokhm/Quadruple/releases) page.
+can also be downloaded from the [Releases](https://github.com/m-vokhm/Quadruple/releases) page.
 Alternatively, you can build it from the sources with Maven:
 
     mvn package

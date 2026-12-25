@@ -4,13 +4,33 @@
   
   <modelVersion>4.0.0</modelVersion>
   
-  <groupId>com.mvohm.quadruple</groupId>
-  <artifactId>Quadruple</artifactId>
+  <groupId>io.github.m-vokhm</groupId>
+  <artifactId>quadruple</artifactId>
   <version>1.7.1</version>
   <name>Quadruple, 128-bit floating-point arithmetics</name>
   <url>https://github.com/m-vokhm/Quadruple</url>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>  
+  <developers>
+    <developer>
+      <name>Mikhail Vokhmentsev</name>
+      <email>jgault55@yahoo.com</email>
+      <roles>
+        <role>developer</role>
+      </roles>
+    </developer>
+  </developers>  
+  <scm>
+    <connection>scm:git:https://github.com/m-vokhm/Quadruple.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/m-vokhm/Quadruple.git</developerConnection>
+    <url>https://github.com/m-vokhm/Quadruple</url>
+  </scm>
   <description>128-bit floating-point arithmetics</description>
-  
   
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -257,4 +277,46 @@
     </pluginManagement>
     
   </build>
+
+  <!-- Publishing to Maven Central: mvn clean deploy -Prelease
+       Signs the files with the GPG key and uploads them to the Central Portal (token in ~/.m2/settings.xml, server id "central").
+       The deployment is not published automatically: check it and press Publish at https://central.sonatype.com/publishing -->
+  <profiles>
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
+            </configuration>
+          </plugin>
+
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+
 </project>
